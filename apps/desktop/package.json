@@ -1,0 +1,16 @@
+{
+  "name": "@visualbliss/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "electron": "^45.6.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.5"
+  }
+}

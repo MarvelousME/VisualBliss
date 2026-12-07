@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "compilerOptions": {
+    "skipLibCheck": true
+  },
+  "references": [
+    { "path": "./apps/web" },
+    { "path": "./apps/desktop" },
+    { "path": "./packages/shared" }
+  ]
+}

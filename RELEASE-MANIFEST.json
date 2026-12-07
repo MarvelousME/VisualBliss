@@ -1,0 +1,40 @@
+{
+  "name": "VisualBliss Enterprise",
+  "version": "1.0.0",
+  "status": "deployment-verified-product-partial",
+  "components": [
+    { "name": "web", "path": "apps/web", "status": "production-build-grapesjs-export-wordpress-publish-e2e-verified" },
+    { "name": "desktop", "path": "apps/desktop", "status": "typescript-build-verified-feature-parity-partial" },
+    { "name": "shared", "path": "packages/shared", "status": "canonical-ir-and-structured-ai-validation-verified" },
+    { "name": "wordpress", "path": "wordpress", "status": "install-activation-login-admin-screens-and-idempotent-publish-verified-workflows-partial" },
+    { "name": "docker", "path": "docker-compose.yml", "status": "idempotent-local-deployment-and-health-verified" }
+  ],
+  "verification": {
+    "dependencyInstall": "PASS",
+    "dependencyAudit": "PASS_ZERO_KNOWN_VULNERABILITIES",
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "unitTests": "PASS_23_TESTS",
+    "endToEnd": "PASS_AUTHENTICATED_GRAPESJS_EXPORT_WORDPRESS_PUBLISH_TENANT_ASSET_AND_LOGOUT_FLOWS",
+    "webBuild": "PASS",
+    "desktopBuild": "PASS",
+    "docker": "PASS_HEALTHY_LOOPBACK_BOUND_SERVICES",
+    "databaseMigration": "PASS",
+    "wordpressInstallAndLogin": "PASS",
+    "php83Syntax": "PASS",
+    "releasePackaging": "PASS_ZIP_INTEGRITY_AND_SHA256",
+    "backupRestore": "PASS_ISOLATED_POSTGRES_RESTORE_OTHER_VOLUMES_UNVERIFIED",
+    "liveExternalIntegrations": "UNVERIFIED_CREDENTIALS_NOT_PROVIDED",
+    "independentSecurityReview": "UNVERIFIED",
+    "productAcceptance": "PARTIAL"
+  },
+  "releaseArtifacts": {
+    "directory": "%USERPROFILE%\\Downloads\\VisualBliss-Release",
+    "archives": [
+      "VisualBliss-Enterprise-1.0.0.zip",
+      "VisualBliss-WordPress-Connector.zip",
+      "VisualBliss-WordPress-Theme.zip"
+    ],
+    "checksums": "SHA256SUMS.txt"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "visualbliss-enterprise",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "lint": "eslint apps/web packages/shared --ext .ts,.tsx",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "db:migrate": "prisma migrate deploy",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx scripts/seed.ts",
+    "electron:dev": "npm run dev --workspace apps/desktop",
+    "electron:build": "npm run build --workspace apps/desktop"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^24.3.0",
+    "@types/react": "^19.1.12",
+    "@types/react-dom": "^19.1.9",
+    "@types/yauzl": "^3.4.0",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^9.35.0",
+    "prisma": "6.19.3",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2",
+    "vitest": "4.1.12"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.0",
+    "effect": "3.22.1"
+  }
+}

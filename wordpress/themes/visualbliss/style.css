@@ -1,0 +1,10 @@
+/*
+Theme Name: VisualBliss
+Theme URI: https://visualbliss.local
+Author: VisualBliss
+Description: Frontend theme for VisualBliss Enterprise publishing.
+Version: 1.0.0
+Requires PHP: 8.3
+Text Domain: visualbliss
+*/
+:root { --vb-ink:#18201b; --vb-cream:#f5f2ea; --vb-sage:#86a789; } body { margin:0; color:var(--vb-ink); background:var(--vb-cream); font-family:Inter,system-ui,sans-serif; } .vb-shell { max-width:1180px; margin:auto; padding:40px 24px; } .vb-content { line-height:1.7; } img { max-width:100%; height:auto; }

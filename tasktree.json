@@ -1,0 +1,120 @@
+[
+  {
+    "id": "VB-01",
+    "title": "Next.js engineering workspace",
+    "status": "partial",
+    "dependsOn": ["VB-03"],
+    "files": ["apps/web/app", "apps/web/lib"],
+    "tests": ["tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["production build", "authenticated GrapesJS edit/preview/save/export/WordPress publish journey"],
+    "open": ["complete visual engineering workspace, remaining libraries/motion workflows and accessibility coverage"]
+  },
+  {
+    "id": "VB-02",
+    "title": "Electron desktop app",
+    "status": "partial",
+    "dependsOn": ["VB-03"],
+    "files": ["apps/desktop"],
+    "tests": ["npm run electron:build"],
+    "acceptanceEvidence": ["TypeScript compilation"],
+    "open": ["desktop feature parity"]
+  },
+  {
+    "id": "VB-03",
+    "title": "Canonical Website IR",
+    "status": "implemented",
+    "dependsOn": [],
+    "files": ["packages/shared/src/website-ir.ts", "packages/shared/src/ai-output.ts"],
+    "tests": ["tests/security-and-generation.test.ts"],
+    "acceptanceEvidence": ["runtime validation and structured conversion tests"]
+  },
+  {
+    "id": "VB-04",
+    "title": "Editing engines and adapters",
+    "status": "partial",
+    "dependsOn": ["VB-03"],
+    "files": ["packages/shared/src/editor-adapters.ts"],
+    "tests": ["tests/adapters-and-render.test.ts", "tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["GrapesJS runtime loads; supported-subset GrapesJS/Puck/Craft.js round trips and unsupported-node reporting pass"],
+    "open": ["Puck/Craft.js editing runtimes and broad engine conversion fidelity"]
+  },
+  {
+    "id": "VB-05",
+    "title": "AI providers and generation",
+    "status": "implemented-live-unverified",
+    "dependsOn": ["VB-03", "VB-09"],
+    "files": ["apps/web/app/api/ai/generate/route.ts", "packages/shared/src/ai-output.ts"],
+    "tests": ["tests/security-and-generation.test.ts", "tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["schema validation passes; absent provider configuration fails explicitly"],
+    "blocker": "Live provider credentials were not supplied"
+  },
+  {
+    "id": "VB-06",
+    "title": "Safe URL and ZIP import",
+    "status": "partial",
+    "dependsOn": ["VB-03", "VB-09"],
+    "files": ["apps/web/lib/safe-crawl.ts", "apps/web/app/api/import/zip/route.ts", "packages/shared/src/html-import.ts"],
+    "tests": ["tests/security-and-generation.test.ts"],
+    "acceptanceEvidence": ["public IPv4 URL policy, HTML sanitization, size and structural budget tests"],
+    "open": ["adversarial ZIP corpus, IPv6/network egress controls and import fidelity"]
+  },
+  {
+    "id": "VB-07",
+    "title": "Tenant-scoped asset vault",
+    "status": "backend-implemented",
+    "dependsOn": ["VB-09"],
+    "files": ["apps/web/app/api/assets", "prisma/schema.prisma"],
+    "tests": ["tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["upload/read, no-store policy and cross-tenant denial"]
+  },
+  {
+    "id": "VB-08",
+    "title": "Website exporters",
+    "status": "partial",
+    "dependsOn": ["VB-03"],
+    "files": ["packages/shared/src/html-render.ts", "apps/web/app/api/exports/[format]/route.ts", "apps/web/app/api/projects/[projectId]/publish/route.ts"],
+    "tests": ["tests/adapters-and-render.test.ts", "tests/wordpress-publish-api.test.ts", "tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["safe HTML export and live idempotent WordPress draft publishing"],
+    "open": ["React/Next output execution and format fidelity matrix"]
+  },
+  {
+    "id": "VB-09",
+    "title": "Tenant identity and durable PostgreSQL APIs",
+    "status": "implemented-for-current-api",
+    "dependsOn": [],
+    "files": ["apps/web/lib/auth.ts", "apps/web/lib/project-service.ts", "packages/shared/src/sqlite-repository.node.ts", "prisma/"],
+    "tests": ["tests/auth-api.test.ts", "tests/repository.test.ts", "tests/e2e/studio.spec.ts"],
+    "acceptanceEvidence": ["tenant isolation, project revisions/rollback, migrations and seed"],
+    "open": ["SQLite runtime selection (adapter currently uses experimental Node 24 API) and role-matrix coverage"]
+  },
+  {
+    "id": "VB-10",
+    "title": "WordPress connector and theme",
+    "status": "partial",
+    "dependsOn": ["VB-09", "VB-11"],
+    "files": ["wordpress/plugins/visualbliss-connector", "wordpress/themes/visualbliss"],
+    "tests": ["PHP 8.3 lint", "WP-CLI activation", "admin login", "uploads write check", "authenticated publish E2E"],
+    "acceptanceEvidence": ["install, activation, service-token tenant boundary, native operational screens and idempotent page publishing"],
+    "open": ["WordPress content/media import and remaining native workflows"]
+  },
+  {
+    "id": "VB-11",
+    "title": "Windows Docker install and operations",
+    "status": "install-and-verify-pass-recovery-partial",
+    "dependsOn": ["VB-09", "VB-10"],
+    "files": ["docker-compose.yml", "scripts/windows"],
+    "tests": ["PowerShell parser", "INSTALL-VISUALBLISS.ps1", "VERIFY-VISUALBLISS.ps1"],
+    "acceptanceEvidence": ["latest idempotent install, local image reuse, five healthy services, HTTP checks and isolated PostgreSQL restore with data verification"],
+    "open": ["other-volume restore drills and clean-machine recovery"]
+  },
+  {
+    "id": "VB-12",
+    "title": "Quality and release gates",
+    "status": "selected-gates-pass",
+    "dependsOn": ["VB-01", "VB-02", "VB-03", "VB-04", "VB-05", "VB-06", "VB-07", "VB-08", "VB-09", "VB-10", "VB-11"],
+    "files": ["tests", "docs/VERIFICATION-EVIDENCE.md"],
+    "tests": ["npm run typecheck", "npm run lint", "npm test", "npm run build", "npm run electron:build", "npm run test:e2e", "npm audit"],
+    "acceptanceEvidence": ["source build/typecheck/lint, 23 unit tests, deployed-source GrapesJS/export/WordPress E2E and isolated restore pass"],
+    "open": ["independent security review, comprehensive accessibility/performance/visual regression, live integrations and full product acceptance"]
+  }
+]

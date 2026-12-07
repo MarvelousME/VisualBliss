@@ -1,0 +1,143 @@
+name: visualbliss-enterprise
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-visualbliss}
+      POSTGRES_USER: ${POSTGRES_USER:-visualbliss}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - visualbliss-postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${VISUALBLISS_POSTGRES_PORT:-2054}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [visualbliss]
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - visualbliss-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [visualbliss]
+
+  studio:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-visualbliss}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-visualbliss}
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      VISUALBLISS_APP_ORIGIN: ${VISUALBLISS_APP_ORIGIN:-http://localhost:2051}
+      WORDPRESS_SERVICE_TOKEN: ${WORDPRESS_SERVICE_TOKEN:?WORDPRESS_SERVICE_TOKEN is required}
+      ASSET_STORAGE_ROOT: /data/assets
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-3-5-haiku-latest}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      WORDPRESS_API_URL: ${WORDPRESS_API_URL:-http://wordpress/index.php?rest_route=/visualbliss/v1/projects/publish}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${VISUALBLISS_BIND_ADDRESS:-127.0.0.1}:${VISUALBLISS_STUDIO_PORT:-2051}:3000"
+      - "${VISUALBLISS_BIND_ADDRESS:-127.0.0.1}:${VISUALBLISS_API_PORT:-2052}:3000"
+    networks: [visualbliss]
+    volumes:
+      - visualbliss-assets:/data/assets
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+  wordpress-db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD:?WORDPRESS_DB_PASSWORD is required}
+      MARIADB_ROOT_PASSWORD: ${WORDPRESS_DB_ROOT_PASSWORD:?WORDPRESS_DB_ROOT_PASSWORD is required}
+    volumes:
+      - visualbliss-wordpress-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [visualbliss]
+
+  wordpress:
+    image: wordpress:6.8-apache
+    depends_on:
+      wordpress-db:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_ENVIRONMENT_TYPE', 'production');
+    volumes:
+      - visualbliss-wordpress:/var/www/html
+      - ./wordpress/plugins/visualbliss-connector:/var/www/html/wp-content/plugins/visualbliss-connector
+      - ./wordpress/themes/visualbliss:/var/www/html/wp-content/themes/visualbliss
+    ports:
+      - "${VISUALBLISS_BIND_ADDRESS:-127.0.0.1}:${WORDPRESS_PORT:-2050}:80"
+    networks: [visualbliss]
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$r=@file_get_contents('http://127.0.0.1/wp-login.php'); exit($$r === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  wpcli:
+    image: wordpress:cli-php8.3
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+      WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER:-visualbliss-admin}
+      WORDPRESS_ADMIN_PASSWORD: ${WORDPRESS_ADMIN_PASSWORD:?WORDPRESS_ADMIN_PASSWORD is required}
+      WORDPRESS_ADMIN_EMAIL: ${WORDPRESS_ADMIN_EMAIL:-admin@visualbliss.local}
+      WORDPRESS_SERVICE_TOKEN: ${WORDPRESS_SERVICE_TOKEN}
+      WORDPRESS_STUDIO_URL: http://localhost:${VISUALBLISS_STUDIO_PORT:-2051}
+    volumes:
+      - visualbliss-wordpress:/var/www/html
+      - ./wordpress/plugins/visualbliss-connector:/var/www/html/wp-content/plugins/visualbliss-connector
+      - ./wordpress/themes/visualbliss:/var/www/html/wp-content/themes/visualbliss
+    networks: [visualbliss]
+    entrypoint: ["/bin/sh", "-c", "set -e; wp core is-installed --allow-root || wp core install --url=http://localhost:${WORDPRESS_PORT:-2050} --title='VisualBliss' --admin_user=\"$${WORDPRESS_ADMIN_USER}\" --admin_password=\"$${WORDPRESS_ADMIN_PASSWORD}\" --admin_email=\"$${WORDPRESS_ADMIN_EMAIL}\" --skip-email --allow-root; wp plugin activate visualbliss-connector --allow-root; wp theme activate visualbliss --allow-root; wp option update visualbliss_service_secret \"$${WORDPRESS_SERVICE_TOKEN}\" --allow-root; wp option update visualbliss_api_url http://studio:3000 --allow-root; wp option update visualbliss_studio_url \"$${WORDPRESS_STUDIO_URL}\" --allow-root"]
+
+networks:
+  visualbliss:
+    name: visualbliss-enterprise-network
+
+volumes:
+  visualbliss-postgres:
+  visualbliss-redis:
+  visualbliss-wordpress-db:
+  visualbliss-wordpress:
+  visualbliss-assets:

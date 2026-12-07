@@ -1,0 +1,23 @@
+{
+  "name": "@visualbliss/web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@craftjs/core": "^0.2.12",
+    "@puckeditor/core": "^0.24.2",
+    "@visualbliss/shared": "1.0.0",
+    "grapesjs": "^0.22.10",
+    "next": "^16.5.0",
+    "parse5": "^7.3.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "yauzl": "^3.4.0",
+    "zod": "^4.1.5"
+  }
+}
