@@ -516,7 +516,7 @@
   {
     "id": "VB-R08",
     "title": "Functional motion studio",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R06",
@@ -536,7 +536,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/motion-studio.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/motion compiler (keyframe scrubber, CSS keyframes, offline ScrollTrigger/WAAPI runtime, GSAP/ScrollTrigger ESM emitter, reduced-motion policies)",
+      "Replaced decorative timeline footer with interactive MotionStudio UI (play/pause/replay, scrubber, trigger/easing/duration/reduced-motion controls, IR patch persistence)",
+      "Verified scrubbing, save/reload, GSAP/ScrollTrigger export, live Chromium scroll-trigger firing and prefers-reduced-motion compliance",
+      "npm run typecheck, lint, 48/48 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R09",

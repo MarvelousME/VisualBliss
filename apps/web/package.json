@@ -13,6 +13,7 @@
     "@puckeditor/core": "^0.24.2",
     "@visualbliss/design-intelligence": "1.0.0",
     "@visualbliss/importers": "1.0.0",
+    "@visualbliss/motion": "1.0.0",
     "@visualbliss/shared": "1.0.0",
     "grapesjs": "^0.22.10",
     "next": "^16.5.0",

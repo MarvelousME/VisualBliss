@@ -5,6 +5,7 @@ import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type W
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import VisualInspector from "../components/inspector/VisualInspector";
+import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
@@ -299,13 +300,11 @@ export default function StudioPage() {
           <button onClick={() => void generate()} disabled={busy}>Generate</button>
         </div>
 
-        <footer className="timeline">
-          <div><strong>Timeline</strong><small>Hero entrance</small></div>
-          <div className="tracks">
-            <div className="track"><span style={{ left: "12%", width: "42%" }} /></div>
-            <div className="track"><span style={{ left: "32%", width: "54%" }} /></div>
-          </div>
-        </footer>
+        <MotionStudio
+          website={website}
+          selectedNodeId={selected}
+          onPatch={applyPatch}
+        />
       </section>
 
       <aside className={`right-panel ${rightOpen ? "" : "closed"}`}>
