@@ -835,7 +835,7 @@
   {
     "id": "VB-R17",
     "title": "Native WordPress administration",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R06",
@@ -854,7 +854,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/wordpress-connector.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Connected all 13 WordPress connector admin screens to live Studio/WP workflows with zero dead placeholder controls",
+      "Enforced granular WordPress role capabilities (manage_options, edit_posts, upload_files, publish_pages), REST/AJAX/settings nonces and constant-time service-token checks",
+      "Upgraded visualbliss theme functions.php with menu registration and stylesheet enqueuing",
+      "tests/wordpress-connector.test.ts passes"
+    ]
   },
   {
     "id": "VB-R18",
