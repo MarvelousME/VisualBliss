@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { demoWebsite, getActivePage, renderPageHtml, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
-import GrapesEditor, { type GrapesEditorActions } from "./GrapesEditor";
+import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
+import EditorWorkspace from "../components/editors/EditorWorkspace";
+import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import PageManager from "../components/pages/PageManager";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
@@ -39,8 +40,8 @@ export default function StudioPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [publishStatus, setPublishStatus] = useState<"draft" | "publish">("draft");
   const [busy, setBusy] = useState(false);
-  const [editorMode, setEditorMode] = useState<"preview" | "grapesjs">("preview");
-  const [grapesActions, setGrapesActions] = useState<GrapesEditorActions | null>(null);
+  const [editorMode, setEditorMode] = useState<StudioEditorMode>("preview");
+  const [engineActions, setEngineActions] = useState<EditorActions | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -69,12 +70,25 @@ export default function StudioPage() {
     setProjects(data.projects.map((project: ProjectSummary) => ({ id: project.id, name: project.name })));
   }
 
+  function applyPatch(operation: IRPatchOperation) {
+    try {
+      const next = applyIRPatch(website, operation);
+      setHistory((items) => [...items, structuredClone(website)]);
+      setFuture([]);
+      setWebsite(next);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Patch could not be applied");
+    }
+  }
+
   function updateText(value: string) {
     setHistory((items) => [...items, structuredClone(website)]);
     setFuture([]);
     setWebsite((current) => {
       const copy = structuredClone(current);
-      updateNodeText(copy.root, selected, value);
+      const active = getActivePage(copy);
+      updateNodeText(active.root, selected, value);
+      copy.root = active.root;
       return copy;
     });
   }
@@ -109,8 +123,8 @@ export default function StudioPage() {
   }
 
   function undo() {
-    if (editorMode === "grapesjs" && grapesActions) {
-      grapesActions.undo();
+    if (engineActions) {
+      engineActions.undo();
       return;
     }
     if (!history.length) return;
@@ -121,8 +135,8 @@ export default function StudioPage() {
   }
 
   function redo() {
-    if (editorMode === "grapesjs" && grapesActions) {
-      grapesActions.redo();
+    if (engineActions) {
+      engineActions.redo();
       return;
     }
     if (!future.length) return;
@@ -283,8 +297,6 @@ export default function StudioPage() {
           <div className="top-actions">
             <button className="icon-button" aria-label="Undo" onClick={undo}>↶</button>
             <button className="icon-button" aria-label="Redo" onClick={redo}>↷</button>
-            <button className={editorMode === "grapesjs" ? "active" : ""} onClick={() => setEditorMode("grapesjs")}>GrapesJS</button>
-            <button className={editorMode === "preview" ? "active" : ""} onClick={() => setEditorMode("preview")}>Preview</button>
             {(["desktop", "tablet", "mobile"] as const).map((size) => (
               <button key={size} className={preview === size ? "active" : ""} onClick={() => setPreview(size)} aria-label={`${size} preview`}>{size[0].toUpperCase()}</button>
             ))}
@@ -299,24 +311,22 @@ export default function StudioPage() {
           </div>
         </header>
 
-        <div className="canvas-area">
-          {editorMode === "grapesjs" ? (
-            <div className={`grapes-editor-frame ${preview}`}>
-              <GrapesEditor
-                key={`${savedProjectId ?? "unsaved"}:${website.projectId}`}
-                website={website}
-                onChange={setWebsite}
-                onSelect={setSelected}
-                onActions={setGrapesActions}
-              />
-            </div>
-          ) : (
-            <div className={`canvas-frame ${preview}`}>
-              <div className="browser-chrome"><i /><i /><i /><span>{website.title} {getActivePage(website).route}</span></div>
-              <iframe className="site-preview-iframe" title={`${website.title} responsive preview`} sandbox="" srcDoc={renderPageHtml(website, website.activePageId)} />
-            </div>
-          )}
-        </div>
+        <EditorWorkspace
+          mode={editorMode}
+          onModeChange={setEditorMode}
+          website={website}
+          savedProjectId={savedProjectId}
+          selectedNodeId={selected}
+          viewport={preview}
+          onChange={(next) => {
+            setHistory((items) => [...items, structuredClone(website)]);
+            setFuture([]);
+            setWebsite(next);
+          }}
+          onPatch={applyPatch}
+          onSelect={setSelected}
+          onActions={setEngineActions}
+        />
 
         <div className="prompt-bar">
           <span>✦</span>

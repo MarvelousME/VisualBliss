@@ -1,0 +1,194 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import {
+  analyzeEngineSwitchLoss,
+  getActivePage,
+  renderPageHtml,
+  type EngineName,
+  type IRPatchOperation,
+  type LossReportItem,
+  type WebsiteIR
+} from "@visualbliss/shared";
+import GrapesEditor from "../../app/GrapesEditor";
+import FreeformEditorHost from "./FreeformEditorHost";
+import type { EditorActions, StudioEditorMode } from "./EditorContract";
+
+const PuckEditorHost = dynamic(() => import("./PuckEditorHost"), { ssr: false });
+const CraftEditorHost = dynamic(() => import("./CraftEditorHost"), { ssr: false });
+
+interface EditorWorkspaceProps {
+  mode: StudioEditorMode;
+  onModeChange(mode: StudioEditorMode): void;
+  website: WebsiteIR;
+  savedProjectId: string | null;
+  selectedNodeId: string;
+  viewport: "desktop" | "tablet" | "mobile";
+  onChange(website: WebsiteIR): void;
+  onPatch(op: IRPatchOperation): void;
+  onSelect(nodeId: string): void;
+  onActions(actions: EditorActions | null): void;
+}
+
+export default function EditorWorkspace({
+  mode,
+  onModeChange,
+  website,
+  savedProjectId,
+  selectedNodeId,
+  viewport,
+  onChange,
+  onPatch,
+  onSelect,
+  onActions
+}: EditorWorkspaceProps) {
+  const [pendingSwitch, setPendingSwitch] = useState<{ target: EngineName; losses: LossReportItem[] } | null>(null);
+  const [conversionWarnings, setConversionWarnings] = useState<string[]>([]);
+
+  function requestModeSwitch(nextMode: StudioEditorMode) {
+    if (nextMode === mode) return;
+    if (nextMode === "preview") {
+      setPendingSwitch(null);
+      onModeChange("preview");
+      return;
+    }
+    const losses = analyzeEngineSwitchLoss(website, nextMode);
+    const hasWarnings = losses.some((item) => item.severity === "warning");
+    if (hasWarnings) {
+      setPendingSwitch({ target: nextMode, losses });
+      return;
+    }
+    setPendingSwitch(null);
+    onModeChange(nextMode);
+  }
+
+  const activePage = getActivePage(website);
+  const editorKey = `${savedProjectId ?? "unsaved"}:${website.projectId}:${website.activePageId}`;
+
+  return (
+    <div className="editor-workspace-root">
+      <div className="engine-switcher-bar" role="tablist" aria-label="Editing engines">
+        {(
+          [
+            ["preview", "Preview"],
+            ["freeform", "Freeform"],
+            ["grapesjs", "GrapesJS"],
+            ["puck", "Puck"],
+            ["craftjs", "Craft.js"]
+          ] as Array<[StudioEditorMode, string]>
+        ).map(([engineKey, label]) => (
+          <button
+            key={engineKey}
+            type="button"
+            role="tab"
+            aria-selected={mode === engineKey}
+            className={mode === engineKey ? "active" : ""}
+            onClick={() => requestModeSwitch(engineKey)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {pendingSwitch && (
+        <div className="loss-report-banner" role="alertdialog" aria-label="Engine conversion loss report">
+          <div>
+            <strong>Pre-conversion report for {pendingSwitch.target}:</strong>
+            <ul>
+              {pendingSwitch.losses.map((item, idx) => (
+                <li key={`${item.nodeId}-${idx}`}>{item.reason}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="loss-report-actions">
+            <button type="button" onClick={() => setPendingSwitch(null)}>Cancel</button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                const target = pendingSwitch.target;
+                setPendingSwitch(null);
+                onModeChange(target);
+              }}
+            >
+              Switch & preserve opaque data
+            </button>
+          </div>
+        </div>
+      )}
+
+      {conversionWarnings.length > 0 && (
+        <div className="conversion-warning-strip" role="status">
+          {conversionWarnings[0]}
+          <button type="button" onClick={() => setConversionWarnings([])} aria-label="Dismiss warning">×</button>
+        </div>
+      )}
+
+      <div className="canvas-area">
+        {mode === "grapesjs" ? (
+          <div className={`grapes-editor-frame ${viewport}`}>
+            <GrapesEditor
+              key={editorKey}
+              website={website}
+              onChange={onChange}
+              onSelect={onSelect}
+              onActions={onActions}
+            />
+          </div>
+        ) : mode === "puck" ? (
+          <div className={`grapes-editor-frame ${viewport}`}>
+            <PuckEditorHost
+              key={editorKey}
+              website={website}
+              selectedNodeId={selectedNodeId}
+              viewport={viewport}
+              onChange={onChange}
+              onPatch={onPatch}
+              onSelect={onSelect}
+              onActions={onActions}
+              onReport={(warnings) => setConversionWarnings(warnings)}
+            />
+          </div>
+        ) : mode === "craftjs" ? (
+          <div className={`grapes-editor-frame ${viewport}`}>
+            <CraftEditorHost
+              key={editorKey}
+              website={website}
+              selectedNodeId={selectedNodeId}
+              viewport={viewport}
+              onChange={onChange}
+              onPatch={onPatch}
+              onSelect={onSelect}
+              onActions={onActions}
+              onReport={(warnings) => setConversionWarnings(warnings)}
+            />
+          </div>
+        ) : mode === "freeform" ? (
+          <div className={`canvas-frame ${viewport}`}>
+            <FreeformEditorHost
+              key={editorKey}
+              website={website}
+              selectedNodeId={selectedNodeId}
+              viewport={viewport}
+              onChange={onChange}
+              onPatch={onPatch}
+              onSelect={onSelect}
+              onActions={onActions}
+            />
+          </div>
+        ) : (
+          <div className={`canvas-frame ${viewport}`}>
+            <div className="browser-chrome"><i /><i /><i /><span>{website.title} {activePage.route}</span></div>
+            <iframe
+              className="site-preview-iframe"
+              title={`${website.title} responsive preview`}
+              sandbox=""
+              srcDoc={renderPageHtml(website, website.activePageId)}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

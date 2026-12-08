@@ -449,7 +449,7 @@
   {
     "id": "VB-R06",
     "title": "Four live editing engines",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R01",
@@ -469,7 +469,18 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/editors-four-engines.test.ts",
+      "tests/adapters-and-render.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Mounted four live editing engines: GrapesJS, @puckeditor/core (PuckEditorHost), @craftjs/core (CraftEditorHost) and sandboxed Freeform iframe (FreeformEditorHost) under EditorWorkspace",
+      "Unified selection, validated IR patch and undo/redo contract across all engines",
+      "Pre-conversion loss analyzer reports opaque/responsive/interaction preservation before switching engines",
+      "Verified 4-engine edit & switch round-trip preserving opaque nodes, IDs, assetRefIds, responsive styles and undo/reload",
+      "npm run typecheck, lint, 45/45 vitest tests and Next.js 16 production build pass"
+    ]
   },
   {
     "id": "VB-R07",

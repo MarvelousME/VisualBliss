@@ -78,7 +78,7 @@ export async function runIsolatedFrameworkBuild(req: IsolatedBuildRequest): Prom
 
     return await new Promise<IsolatedBuildResult>((resolve) => {
       execFile(
-        command,
+        /*turbopackIgnore: true*/ command,
         args,
         {
           cwd: workDir,
