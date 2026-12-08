@@ -550,7 +550,7 @@
   {
     "id": "VB-R09",
     "title": "Complete export compilers",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R04",
@@ -573,7 +573,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/exporters.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/exporters with ZIP writer and complete compilers for offline static HTML ZIP, native React+Vite TSX, native Next.js App Router TSX and installable WordPress theme ZIP",
+      "Every export embeds pages, bundled tenant assets, compiled CSS, motion/interactions scripts and checksummed manifests with unsupported-feature reports",
+      "Verified offline HTML unpacking, asset loading and multi-page navigation in Chromium; verified React & Next.js TSX compilation with TypeScript; verified WordPress theme header/templates/assets",
+      "npm run typecheck, lint, 52/52 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R10",

@@ -59,6 +59,7 @@ function safeUrl(value: unknown): string {
   if (!url || /[\u0000-\u0020\\]/.test(url)) return "";
   if (/^(?:https?:\/\/|mailto:|tel:)/i.test(url)) return url;
   if (/^(?:\/(?!\/)|#|\.\.?\/)/.test(url)) return url;
+  if (/^[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*(?:[?#][^\s]*)?$/.test(url)) return url;
   return "";
 }
 
