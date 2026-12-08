@@ -8,15 +8,16 @@ datasource db {
 }
 
 model Tenant {
-  id        String    @id @default(cuid())
-  name      String
-  slug      String    @unique
-  users     User[]
-  projects  Project[]
-  assets    Asset[]
-  auditLogs AuditLog[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id          String       @id @default(cuid())
+  name        String
+  slug        String       @unique
+  users       User[]
+  projects    Project[]
+  assets      Asset[]
+  auditLogs   AuditLog[]
+  captureJobs CaptureJob[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }
 
 model User {
@@ -106,4 +107,24 @@ model LoginAttempt {
   windowStartedAt DateTime @default(now())
   blockedUntil    DateTime?
   updatedAt       DateTime @updatedAt
+}
+
+model CaptureJob {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorId      String
+  url          String
+  mode         String   @default("playwright")
+  status       String   @default("queued")
+  authorized   Boolean  @default(false)
+  budget       Json
+  progress     Json
+  snapshots    Json?
+  projectId    String?
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId, createdAt])
 }

@@ -1,23 +1,151 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { htmlToWebsite } from "@visualbliss/shared";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
+import { prisma } from "../../../../lib/prisma";
 import { createProject } from "../../../../lib/project-service";
-import { fetchPublicUrl, isAllowedByRobots } from "../../../../lib/safe-crawl";
+import { fetchPublicUrl, isAllowedByRobots, validateSourceUrl } from "../../../../lib/safe-crawl";
+
+function toJson(value: unknown): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+export async function GET(request: NextRequest) {
+  const principal = await authenticateRequest(request);
+  if (!principal) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  const jobs = await prisma.captureJob.findMany({
+    where: { tenantId: principal.tenantId },
+    select: {
+      id: true,
+      url: true,
+      mode: true,
+      status: true,
+      progress: true,
+      projectId: true,
+      error: true,
+      createdAt: true,
+      updatedAt: true
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50
+  });
+  return NextResponse.json({ jobs });
+}
 
 export async function POST(request: NextRequest) {
   const principal = await authenticateRequest(request);
   if (!principal) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   if (!hasRole(principal, "EDITOR")) return NextResponse.json({ error: "Editor role required" }, { status: 403 });
   if (!sameOriginForCookieMutation(request, principal)) return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+
   const body = await request.json().catch(() => null);
   let url: URL;
   try {
     url = new URL(String(body?.url ?? ""));
-  } catch {
-    return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
+    validateSourceUrl(url);
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Invalid URL" }, { status: 400 });
   }
+
+  const mode = body?.mode === "http" ? "http" : "playwright";
+  const authorized = body?.authorized === true;
+  if (mode === "playwright" && !authorized) {
+    return NextResponse.json(
+      { error: "Explicit authorization confirmation (authorized: true) is required before crawling a website" },
+      { status: 400 }
+    );
+  }
+
+  const budget = {
+    maxPages: Math.max(1, Math.min(15, Number(body?.budget?.maxPages ?? 5))),
+    maxDepth: Math.max(0, Math.min(3, Number(body?.budget?.maxDepth ?? 2))),
+    maxBytesPerPage: Math.max(64 * 1024, Math.min(5 * 1024 * 1024, Number(body?.budget?.maxBytesPerPage ?? 2 * 1024 * 1024))),
+    maxTotalBytes: Math.max(256 * 1024, Math.min(25 * 1024 * 1024, Number(body?.budget?.maxTotalBytes ?? 15 * 1024 * 1024)))
+  };
+
+  if (mode === "playwright") {
+    const workerUrl = process.env.SCRAPER_WORKER_URL;
+    const workerToken = process.env.SCRAPER_WORKER_TOKEN;
+    if (!workerUrl || !workerToken || workerToken.length < 32) {
+      return NextResponse.json(
+        { error: "Isolated Playwright capture worker is not configured (SCRAPER_WORKER_URL / SCRAPER_WORKER_TOKEN)" },
+        { status: 503 }
+      );
+    }
+
+    const jobId = randomUUID();
+    const initialProgress = {
+      phase: "validating",
+      pagesCaptured: 0,
+      maxPages: budget.maxPages,
+      currentUrl: url.toString(),
+      bytesTransferred: 0,
+      message: "Queued for isolated Playwright capture"
+    };
+
+    await prisma.captureJob.create({
+      data: {
+        id: jobId,
+        tenantId: principal.tenantId,
+        actorId: principal.subject,
+        url: url.toString(),
+        mode: "playwright",
+        status: "queued",
+        authorized: true,
+        budget: toJson(budget),
+        progress: toJson(initialProgress)
+      }
+    });
+
+    try {
+      const dispatch = await fetch(new URL("/jobs", workerUrl), {
+        method: "POST",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          authorization: `Bearer ${workerToken}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          jobId,
+          tenantId: principal.tenantId,
+          url: url.toString(),
+          authorized: true,
+          budget,
+          captureScreenshots: Boolean(body?.captureScreenshots)
+        })
+      });
+      if (!dispatch.ok) {
+        const failure = await dispatch.json().catch(() => ({ error: `Worker returned HTTP ${dispatch.status}` }));
+        await prisma.captureJob.update({
+          where: { id: jobId },
+          data: { status: "failed", error: String(failure.error ?? "Worker rejected job") }
+        });
+        return NextResponse.json({ error: String(failure.error ?? "Capture worker rejected job") }, { status: 502 });
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          tenantId: principal.tenantId,
+          actorId: principal.subject,
+          action: "import.url.queued",
+          metadata: { jobId, url: url.toString(), budget }
+        }
+      });
+
+      return NextResponse.json({ jobId, status: "queued", progress: initialProgress }, { status: 202 });
+    } catch {
+      await prisma.captureJob.update({
+        where: { id: jobId },
+        data: { status: "failed", error: "Unable to reach isolated scraper worker" }
+      });
+      return NextResponse.json({ error: "Unable to reach isolated scraper worker" }, { status: 502 });
+    }
+  }
+
+  // Fast bounded HTTP single-page import mode
   try {
-    const response = await fetchPublicUrl(url, 2 * 1024 * 1024, 5, async (target) => {
+    const response = await fetchPublicUrl(url, budget.maxBytesPerPage, 5, async (target) => {
       if (!await isAllowedByRobots(target)) throw new Error("The requested page is disallowed by robots.txt");
     });
     if (response.status < 200 || response.status >= 300) {

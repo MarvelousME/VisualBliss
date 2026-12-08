@@ -6,6 +6,7 @@
   "references": [
     { "path": "./apps/web" },
     { "path": "./apps/desktop" },
+    { "path": "./apps/scraper-worker" },
     { "path": "./packages/shared" }
   ]
 }

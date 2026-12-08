@@ -58,7 +58,7 @@ Get-Content $envFile | Where-Object { $_ -and $_ -notmatch '^\s*#' } | ForEach-O
     $parts = $_ -split '=', 2
     if ($parts.Count -eq 2) { $envValues[$parts[0].Trim()] = $parts[1].Trim() }
 }
-$keys = @('POSTGRES_PASSWORD','WORDPRESS_DB_PASSWORD','WORDPRESS_DB_ROOT_PASSWORD','WORDPRESS_ADMIN_PASSWORD','AUTH_SECRET','WORDPRESS_SERVICE_TOKEN','VISUALBLISS_ADMIN_PASSWORD')
+$keys = @('POSTGRES_PASSWORD','WORDPRESS_DB_PASSWORD','WORDPRESS_DB_ROOT_PASSWORD','WORDPRESS_ADMIN_PASSWORD','AUTH_SECRET','WORDPRESS_SERVICE_TOKEN','SCRAPER_WORKER_TOKEN','VISUALBLISS_ADMIN_PASSWORD')
 foreach ($key in $keys) {
     if (-not $envValues[$key] -or $envValues[$key] -match 'replace-with|^$') { $envValues[$key] = New-Secret }
 }

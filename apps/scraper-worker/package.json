@@ -1,0 +1,13 @@
+{
+  "name": "@visualbliss/scraper-worker",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@visualbliss/shared": "1.0.0"
+  }
+}

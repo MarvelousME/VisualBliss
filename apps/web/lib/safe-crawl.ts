@@ -1,4 +1,4 @@
-import { resolve4 } from "node:dns/promises";
+import { resolve4, resolve6 } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { IncomingHttpHeaders } from "node:http";
@@ -9,6 +9,11 @@ interface SafeResponse {
   headers: IncomingHttpHeaders;
   body: Buffer;
   url: URL;
+}
+
+export interface DnsLookupAdapter {
+  resolve4(hostname: string): Promise<string[]>;
+  resolve6?(hostname: string): Promise<string[]>;
 }
 
 export function isPublicIPv4(address: string): boolean {
@@ -27,29 +32,87 @@ export function isPublicIPv4(address: string): boolean {
   );
 }
 
+export function isPrivateOrReservedIPv6(address: string): boolean {
+  const normalized = address.replace(/^\[|\]$/g, "").toLowerCase();
+  if (isIP(normalized) !== 6) return true;
+  if (normalized === "::" || normalized === "::1") return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(normalized)) return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(normalized)) return true;
+  if (/^ff[0-9a-f]{2}:/i.test(normalized)) return true;
+  if (normalized.startsWith("2001:db8:")) return true;
+  const v4Match = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4Match) return !isPublicIPv4(v4Match[1]);
+  const hexMatch = normalized.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexMatch) {
+    const hi = parseInt(hexMatch[1], 16);
+    const lo = parseInt(hexMatch[2], 16);
+    const ipv4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+    return !isPublicIPv4(ipv4);
+  }
+  return false;
+}
+
 export function validateSourceUrl(url: URL): void {
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP and HTTPS source URLs are supported");
   if (url.username || url.password) throw new Error("Credentials embedded in source URLs are not allowed");
   const expectedPort = url.protocol === "https:" ? "443" : "80";
   if (url.port && url.port !== expectedPort) throw new Error("Source URLs may only use standard HTTP/HTTPS ports");
-  if (!url.hostname || url.hostname.endsWith(".localhost") || url.hostname === "localhost") throw new Error("Local network URLs are blocked");
-  if (isIP(url.hostname) === 6) throw new Error("IPv6 source addresses are not supported by the secure crawler");
-  if (isIP(url.hostname) === 4 && !isPublicIPv4(url.hostname)) throw new Error("Private or reserved source addresses are blocked");
-}
-
-async function publicAddress(hostname: string): Promise<string> {
-  if (isIP(hostname) === 4) {
-    if (!isPublicIPv4(hostname)) throw new Error("Private or reserved source addresses are blocked");
-    return hostname;
+  const hostname = url.hostname.toLowerCase();
+  if (!hostname || hostname.endsWith(".localhost") || hostname === "localhost" || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
+    throw new Error("Local network URLs are blocked");
   }
-  const addresses = await resolve4(hostname);
-  if (!addresses.length || addresses.some((address) => !isPublicIPv4(address))) throw new Error("Source hostname resolves to a private or reserved address");
-  return addresses[0];
+  const bare = hostname.replace(/^\[|\]$/g, "");
+  if (isIP(bare) === 6) throw new Error("IPv6 source addresses are not supported by the secure crawler");
+  if (isIP(bare) === 4 && !isPublicIPv4(bare)) throw new Error("Private or reserved source addresses are blocked");
 }
 
-async function requestPinned(url: URL, maxBytes: number): Promise<SafeResponse> {
+export async function resolvePublicAddress(
+  hostname: string,
+  pinnedCache = new Map<string, string>(),
+  dnsAdapter?: DnsLookupAdapter
+): Promise<string> {
+  const cleanHost = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIP(cleanHost) === 4) {
+    if (!isPublicIPv4(cleanHost)) throw new Error("Private or reserved source addresses are blocked");
+    return cleanHost;
+  }
+  if (isIP(cleanHost) === 6) {
+    throw new Error("IPv6 source addresses are not supported by the secure crawler");
+  }
+
+  const lookup6 = dnsAdapter?.resolve6 ?? resolve6;
+  try {
+    const v6 = await lookup6(cleanHost);
+    if (v6.some((addr) => isPrivateOrReservedIPv6(addr))) {
+      throw new Error("Source hostname resolves to a private or reserved IPv6 address");
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("private or reserved")) throw err;
+  }
+
+  const lookup4 = dnsAdapter?.resolve4 ?? resolve4;
+  const addresses = await lookup4(cleanHost);
+  if (!addresses.length || addresses.some((address) => !isPublicIPv4(address))) {
+    throw new Error("Source hostname resolves to a private or reserved address");
+  }
+
+  const priorPin = pinnedCache.get(cleanHost);
+  if (priorPin && !addresses.includes(priorPin)) {
+    throw new Error(`DNS rebinding detected for "${cleanHost}"`);
+  }
+  const chosen = priorPin ?? addresses[0];
+  pinnedCache.set(cleanHost, chosen);
+  return chosen;
+}
+
+async function requestPinned(
+  url: URL,
+  maxBytes: number,
+  pinnedCache: Map<string, string>,
+  dnsAdapter?: DnsLookupAdapter
+): Promise<SafeResponse> {
   validateSourceUrl(url);
-  const address = await publicAddress(url.hostname);
+  const address = await resolvePublicAddress(url.hostname, pinnedCache, dnsAdapter);
   const requester = url.protocol === "https:" ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -60,7 +123,7 @@ async function requestPinned(url: URL, maxBytes: number): Promise<SafeResponse> 
     };
     const req = requester(url, {
       method: "GET",
-      headers: { "user-agent": "VisualBlissBot/1.0 (+authorized website import)", accept: "text/html,text/plain;q=0.8,*/*;q=0.1" },
+      headers: { "user-agent": "VisualBlissBot/2.0 (+authorized website import)", accept: "text/html,text/plain;q=0.8,*/*;q=0.1" },
       lookup: (_hostname, _options, callback) => callback(null, address, 4)
     }, (response) => {
       const status = response.statusCode ?? 0;
@@ -93,12 +156,14 @@ export async function fetchPublicUrl(
   input: URL,
   maxBytes = 2 * 1024 * 1024,
   maxRedirects = 5,
-  beforeRequest?: (url: URL) => Promise<void>
+  beforeRequest?: (url: URL) => Promise<void>,
+  dnsAdapter?: DnsLookupAdapter
 ): Promise<SafeResponse> {
   let url = new URL(input);
+  const pinnedCache = new Map<string, string>();
   for (let redirect = 0; redirect <= maxRedirects; redirect++) {
     await beforeRequest?.(url);
-    const response = await requestPinned(url, maxBytes);
+    const response = await requestPinned(url, maxBytes, pinnedCache, dnsAdapter);
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
     const location = response.headers.location;
     if (!location || redirect === maxRedirects) throw new Error("Source URL exceeded redirect limits");

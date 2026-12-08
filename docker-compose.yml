@@ -50,6 +50,8 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
       WORDPRESS_API_URL: ${WORDPRESS_API_URL:-http://wordpress/index.php?rest_route=/visualbliss/v1/projects/publish}
+      SCRAPER_WORKER_URL: http://scraper-worker:4050
+      SCRAPER_WORKER_TOKEN: ${SCRAPER_WORKER_TOKEN:?SCRAPER_WORKER_TOKEN is required}
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,7 +60,7 @@ services:
     ports:
       - "${VISUALBLISS_BIND_ADDRESS:-127.0.0.1}:${VISUALBLISS_STUDIO_PORT:-2051}:3000"
       - "${VISUALBLISS_BIND_ADDRESS:-127.0.0.1}:${VISUALBLISS_API_PORT:-2052}:3000"
-    networks: [visualbliss]
+    networks: [visualbliss, scraper-bridge]
     volumes:
       - visualbliss-assets:/data/assets
     healthcheck:
@@ -131,9 +133,38 @@ services:
     networks: [visualbliss]
     entrypoint: ["/bin/sh", "-c", "set -e; wp core is-installed --allow-root || wp core install --url=http://localhost:${WORDPRESS_PORT:-2050} --title='VisualBliss' --admin_user=\"$${WORDPRESS_ADMIN_USER}\" --admin_password=\"$${WORDPRESS_ADMIN_PASSWORD}\" --admin_email=\"$${WORDPRESS_ADMIN_EMAIL}\" --skip-email --allow-root; wp plugin activate visualbliss-connector --allow-root; wp theme activate visualbliss --allow-root; wp option update visualbliss_service_secret \"$${WORDPRESS_SERVICE_TOKEN}\" --allow-root; wp option update visualbliss_api_url http://studio:3000 --allow-root; wp option update visualbliss_studio_url \"$${WORDPRESS_STUDIO_URL}\" --allow-root"]
 
+  scraper-worker:
+    build:
+      context: .
+      dockerfile: apps/scraper-worker/Dockerfile
+    environment:
+      SCRAPER_PORT: "4050"
+      SCRAPER_WORKER_TOKEN: ${SCRAPER_WORKER_TOKEN:?SCRAPER_WORKER_TOKEN is required}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: false
+    tmpfs:
+      - /tmp:size=256M,noexec,nosuid
+    mem_limit: 1536m
+    cpus: 1.5
+    networks: [scraper-bridge, scraper-egress]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4050/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
 networks:
   visualbliss:
     name: visualbliss-enterprise-network
+    internal: false
+  scraper-bridge:
+    name: visualbliss-scraper-bridge
+    internal: true
+  scraper-egress:
+    name: visualbliss-scraper-egress
 
 volumes:
   visualbliss-postgres:

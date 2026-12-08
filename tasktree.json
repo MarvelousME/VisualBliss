@@ -311,7 +311,7 @@
   {
     "id": "VB-R02",
     "title": "Isolated Playwright capture worker",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R01"
@@ -331,7 +331,18 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/scraper-worker.test.ts",
+      "tests/security-and-generation.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Isolated Playwright worker app (apps/scraper-worker) with Dockerfile and Docker Compose egress-isolated service",
+      "Authorized multi-page JS fixture captured at 1440/768/390 widths with computed styles",
+      "Connection-time IPv4/IPv6 public IP validation, private redirect denial, DNS rebinding detection, robots.txt and budget enforcement",
+      "Queued CaptureJob persistence in Prisma + tenant-scoped status/cancel API",
+      "npm run typecheck, lint, 33/33 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R03",
