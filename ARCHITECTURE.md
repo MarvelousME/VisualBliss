@@ -1,27 +1,42 @@
 # Architecture
 
-## Applications
+## Monorepo Applications & Packages
 
-- `apps/web`: Next.js 16.5 Studio and authenticated API.
-- `apps/web/app/GrapesEditor.tsx`: first integrated GrapesJS editing runtime; its project model is converted through the shared Website IR adapter.
-- `apps/desktop`: Electron desktop wrapper; desktop feature parity remains incomplete.
-- `packages/shared`: runtime-validated Website IR, engine conversion adapters and safe HTML rendering.
-- `wordpress`: connector plugin and theme.
+### Applications (`apps/`)
+- `apps/web`: Next.js 16.5 Studio (Turbopack) and authenticated API (29 routes covering auth, projects, multi-page CRUD, revisions, Asset Vault, URL/ZIP imports, ZIP exports, AI agents, component library, Figma OAuth/import, WordPress publish & bidirectional sync, PayFast subscriptions, and POPIA privacy workflows).
+- `apps/scraper-worker`: Isolated Playwright Chromium capture microservice (`Dockerfile` with `cap_drop: ALL`, `no-new-privileges`, egress-isolated Compose network) enforcing IPv4/IPv6/DNS-rebinding SSRF policy, robots.txt, multi-width layout extraction, and capture budgets.
+- `apps/desktop`: Independent Docker-free Electron desktop runtime (`local-runtime.ts`, allowlisted `preload.ts` contextBridge, `DesktopSecretStore` with AES-256-GCM encryption, and embedded `SqliteWebsiteRepository`).
 
-## Data
+### Workspace Libraries (`packages/`)
+- `packages/shared`: Canonical Website IR v2.0 (`website-ir.ts`), atomic validated patch engine (`ir-patches.ts`), multi-page helpers (`pages.ts`), lossless opaque-preserving editor adapters (`editor-adapters.ts`), safe v2 HTML/CSS renderer (`html-render.ts`), HTML importer (`html-import.ts`), and `SqliteWebsiteRepository` (`sqlite-repository.node.ts`).
+- `packages/importers`: Streaming safe ZIP extractor (`zip-safety.ts`), framework detector (`framework-detector.ts`), secret-stripped isolated build runner (`isolated-build.ts`), ZIP importer (`zip-importer.ts`), and Figma design-node IR mapper (`figma.ts`).
+- `packages/design-intelligence`: CSS AST parser, cascade/nested `@media` resolver, design token extractor, component detector, and full-fidelity IR compiler.
+- `packages/motion`: Motion timeline compiler emitting GSAP/ScrollTrigger bindings, zero-dependency offline WAAPI runtime, and `prefers-reduced-motion` policies.
+- `packages/exporters`: Complete ZIP export compilers for offline static HTML, native React + Vite TypeScript (zero `dangerouslySetInnerHTML`), Next.js App Router, and installable WordPress themes.
+- `packages/agents`: Specialist AI agent orchestrator with structured JSON/IR patch validation, user approval flow, and tenant token/cost limits.
+- `packages/library`: Searchable template and reusable component library with ID remapping and variant preservation across pages.
+- `packages/integrations`: Versioned framework integration registry (Tailwind, Bootstrap, GSAP, Framer Motion, Three.js) with conflict checks and anti-script-injection validation.
 
-PostgreSQL is the application's runtime repository through Prisma. `SqliteWebsiteRepository` provides a tenant-scoped local repository adapter and persistence tests using Node 24's built-in `node:sqlite`; that Node API is experimental and the web application's authentication/projects are not yet switchable to SQLite. Do not treat this adapter as production parity.
+### WordPress Integration (`wordpress/`)
+- `wordpress/plugins/visualbliss-connector/visualbliss-connector.php` (v2.0.0): 13 native admin screens connected to live Studio/WP workflows with granular capabilities (`manage_options`, `edit_posts`, `upload_files`, `publish_pages`), REST/AJAX/settings nonces, and constant-time service-token authentication.
+- `wordpress/themes/visualbliss`: Active WordPress theme with registered menus and enqueued stylesheets.
 
-## Editing, preview and publishing
+## Data & Persistence
 
-GrapesJS is the first live editor. Puck and Craft.js have serialization adapters and focused round-trip tests, but are not mounted editing runtimes. The preview and HTML exporter render only allowlisted IR node types, escape text/attributes, reject active URL schemes and block CSS resource URLs. The app preview runs in a sandboxed iframe with a restrictive content-security policy.
+- **Server Runtime**: PostgreSQL via Prisma (`prisma/schema.prisma`) with additive migrations and rollback scripts (`prisma/migrations/20261208000000`–`20261208070000`) covering Projects/Revisions, `CaptureJob`, `Asset`/`ProjectAssetLink`, `LibraryItem`, `IntegrationToken` (AES-256-GCM), `WordPressSyncMapping`, `Subscription`/`PaymentWebhookEvent`, and `PrivacyRequest`.
+- **Desktop Offline Runtime**: Embedded `SqliteWebsiteRepository` (`node:sqlite`) providing full offline project/page/revision persistence without Docker.
 
-The Studio publishes stored project content to the connector over the Docker-internal WordPress endpoint using the shared service token. Publishing defaults to draft; the user must explicitly choose "Publish now". The connector updates a page by its `_visualbliss_project_id` metadata, making retries idempotent. The default REST URL uses `index.php?rest_route=...` for WordPress installs with plain permalinks.
+## Four Live Editing Engines
 
-## Security boundaries
+`apps/web/components/editors/EditorWorkspace.tsx` mounts four live editing hosts sharing the canonical IR v2.0 contract (`EditorContract.ts`) with pre-conversion loss reporting and opaque node preservation:
+1. **GrapesJS** (`GrapesEditor.tsx`)
+2. **Puck** (`PuckEditorHost.tsx`)
+3. **Craft.js** (`CraftEditorHost.tsx`)
+4. **Freeform Canvas** (`FreeformEditorHost.tsx`)
 
-Tenant identity comes from a signed user session or the dedicated service token, not request-supplied tenant headers. Docker-published ports remain loopback-bound by default. Imported source is untrusted; the preview does not grant scripts or same-origin access. WordPress publishing uses a server-side token that is not sent to the browser.
+Paired with `PageManager.tsx` (multi-page navigation/SEO), `VisualInspector.tsx` (3-breakpoint responsive styles, typography, accessibility, interactions), `MotionStudio.tsx` (keyframe timeline & ScrollTrigger), `AssetVaultDrawer.tsx`, `LibraryDrawer.tsx`, `IntegrationsDrawer.tsx`, and `CreationWizard.tsx`.
 
-## Remaining constraints
+## Security & Production Deployment
 
-Puck/Craft runtime integrations and conversion fidelity beyond the tested subset, full SQLite application selection, WordPress content/media import, additional library/motion screens, network-level egress enforcement, broad accessibility/performance/visual-regression testing, external integrations and production security review remain incomplete or unverified. Keep the deployment loopback-only until the missing production security controls are implemented and reviewed.
+- See [docs/SECURITY-THREAT-MODEL.md](./docs/SECURITY-THREAT-MODEL.md) for the complete STRIDE threat model and RBAC role matrix.
+- Production deployment uses hardened non-root `apps/web/Dockerfile`, `deploy/nginx/visualbliss-tls.conf` (TLS 1.2/1.3, HSTS, rate limits), `deploy/docker-compose.prod.yml` (`cap_drop: ALL`, `no-new-privileges`, `internal: true` data networks, egress-isolated `scraper-worker`), automated secret scanning (`scripts/security/secret-scan.mjs`), and SHA-256 multi-volume backup/restore scripts (`scripts/windows/BACKUP-VISUALBLISS.ps1`, `scripts/windows/RESTORE-DRILL-ALL-VOLUMES.ps1`).

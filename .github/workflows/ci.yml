@@ -1,0 +1,73 @@
+name: VisualBliss Enterprise CI
+
+on:
+  push:
+    branches: [master, main, "remediation/**"]
+  pull_request:
+    branches: [master, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-package:
+    name: Build, Security, Test & Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://visualbliss:ci-placeholder@127.0.0.1:5432/visualbliss
+      AUTH_SECRET: ci-build-and-test-auth-secret-minimum-32-bytes
+      WORDPRESS_SERVICE_TOKEN: ci-wordpress-service-token
+      SCRAPER_WORKER_TOKEN: ci-scraper-worker-token
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Static typecheck across all workspaces
+        run: npm run typecheck
+
+      - name: Lint across all workspaces
+        run: npm run lint
+
+      - name: Run automated secret scan
+        run: npm run security:scan
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Install Playwright Chromium for browser verification
+        run: npx playwright install --with-deps chromium
+
+      - name: Run unit, integration, security, visual & accessibility tests
+        run: npm test
+
+      - name: Build production Next.js Studio
+        run: npm run build
+
+      - name: Build Electron desktop runtime
+        run: npm run electron:build
+
+      - name: Generate SHA-256 desktop release manifest
+        run: node scripts/windows/package-desktop-manifest.mjs
+
+      - name: Upload checksummed release manifest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: visualbliss-desktop-manifest-${{ github.sha }}
+          path: |
+            apps/desktop/dist/
+            apps/desktop/release-manifest.json
+          retention-days: 14

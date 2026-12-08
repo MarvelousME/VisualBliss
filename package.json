@@ -9,10 +9,11 @@
   "scripts": {
     "dev": "npm run dev --workspace apps/web",
     "build": "npm run build --workspace apps/web",
-    "lint": "eslint apps/web packages/shared --ext .ts,.tsx",
+    "lint": "eslint apps/web apps/desktop apps/scraper-worker packages/shared packages/importers packages/design-intelligence packages/motion packages/exporters packages/agents packages/library packages/integrations --ext .ts,.tsx",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "security:scan": "node scripts/security/secret-scan.mjs",
     "db:migrate": "prisma migrate deploy",
     "db:generate": "prisma generate",
     "db:seed": "tsx scripts/seed.ts",

@@ -10,3 +10,4 @@ playwright-report/
 *.zip
 database/*.db
 *.tsbuildinfo
+apps/desktop/release-manifest.json

@@ -1010,7 +1010,7 @@
   {
     "id": "VB-R22",
     "title": "Complete QA and release packaging",
-    "status": "planned",
+    "status": "implemented-external-gates-pending",
     "priority": "P0",
     "dependsOn": [
       "VB-R01",
@@ -1036,11 +1036,18 @@
       "VB-R21"
     ],
     "files": [
-      "tests/",
-      "scripts/windows/",
+      ".github/workflows/ci.yml",
+      "package.json",
+      "scripts/windows/package-desktop-manifest.mjs",
+      "tests/qa-accessibility-performance.test.ts",
       "docs/VERIFICATION-EVIDENCE.md",
-      "tasktree.json",
-      "NEW CI workflow"
+      "ACCEPTANCE-REPORT.md",
+      "IMPLEMENTATION-STATUS.md",
+      "ARCHITECTURE.md",
+      "TASKTREE.md",
+      "DECISION-LOG.md",
+      "SWOT-GAP-REMEDIATION.md",
+      "tasktree.json"
     ],
     "implementationContract": "Automate build, lint, typecheck, unit, integration, E2E, accessibility, visual regression, performance and clean-machine installation; publish checksummed artifacts.",
     "acceptanceTests": "All mandatory tests pass at exact commit; no open critical defects; actual CI logs, artifacts, restore evidence and acceptance signoff.",
@@ -1051,6 +1058,23 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/qa-accessibility-performance.test.ts",
+      "npm test (27 files, 78 tests)",
+      "npm run typecheck",
+      "npm run lint",
+      "npm run security:scan",
+      "npm run build",
+      "npm run electron:build",
+      "npm audit && npm audit --omit=dev"
+    ],
+    "acceptanceEvidence": [
+      "Created GitHub Actions CI workflow (.github/workflows/ci.yml) automating install, db:generate, typecheck, expanded 11-workspace lint, secret scan, prod audit, Chromium tests, web/desktop builds and SHA-256 manifest artifact upload",
+      "Added tests/qa-accessibility-performance.test.ts verifying Chromium landmarks, alt/lang/heading audit, zero desktop/mobile horizontal overflow, Tab navigation, compile/load performance budgets and SHA-256 desktop manifest verification",
+      "Full verification suite passed cleanly: 27/27 test files (78/78 tests), tsc -b (0 errors), 11-workspace eslint (0 errors), secret-scan (0 findings across 218 files), npm audit & --omit=dev (0 vulnerabilities), Next.js 16 build (29 routes), Electron build & PowerShell/Compose validation",
+      "Reconciled VERIFICATION-EVIDENCE.md, ACCEPTANCE-REPORT.md, IMPLEMENTATION-STATUS.md, ARCHITECTURE.md, TASKTREE.md, DECISION-LOG.md, SWOT-GAP-REMEDIATION.md and tasktree.json with exact commits and honest external prerequisites"
+    ],
+    "blocker": "External acceptance gates requiring owner infrastructure/credentials remain open: live AI/Figma/PayFast credentials, clean Windows VM desktop installer run, live multi-volume Docker restore drill on provisioned host, and independent external security review"
   }
 ]

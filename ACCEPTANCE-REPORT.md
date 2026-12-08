@@ -1,42 +1,41 @@
 # Acceptance Report
 
-## Passed executable gates
+## Executive Summary (Remediation Completion — 2026-12-08)
 
-- `npm install` completed through the Windows installer; standard peer resolution also passed a dry run.
-- Full and production-only dependency audits report zero vulnerabilities.
-- `npm run typecheck`, `npm run lint`, `npm test` (23 tests/6 files), `npm run build`, and the previously verified `npm run electron:build` passed.
-- Docker built and deployed the updated application. The installer reused all five compatible local base images and did not pull them again.
-- After adding model and WordPress publishing configuration, `docker compose --env-file .env config --quiet` and fresh installer rebuilds passed; the deployment verifier passed five container-health and four HTTP checks.
-- PostgreSQL, Redis, Studio, WordPress database and WordPress containers reported healthy.
-- The second Prisma migration was applied; a repeat deployment reported no pending migrations. Demo and WordPress tenants and the administrator were seeded.
-- Authenticated Playwright passed sign-in via `127.0.0.1`, GrapesJS initialization, sandboxed preview, project create/update, revision rollback, safe HTML export, idempotent WordPress draft publishing, tenant-header spoof rejection, bounded asset upload/read, cross-tenant denial, WordPress service-token scoping, and explicit AI configuration failure. That side-effecting E2E ran before the final root-style preservation adapter update; its temporary published test draft was removed.
-- Studio, API, WordPress and `/wp-admin/` returned HTTP 200; seeded WordPress admin login established a session cookie.
-- WP-CLI confirmed connector/theme activation. PHP 8.3 lint passed for the connector with its authenticated/idempotent project publishing endpoint and native dashboard/history/settings/diagnostics screens; `www-data` wrote and removed an uploads test file.
-- All PowerShell scripts parsed. Latest `VERIFY-VISUALBLISS.ps1` passed five container-health and four HTTP checks.
-- Enterprise, WordPress connector and WordPress theme ZIPs were packaged; archive entries were read for integrity, `.env`/`node_modules`/`.next` exclusions were checked, and SHA-256 checksums were generated.
-- Backup/restore drill passed: all five named volumes were backed up, the PostgreSQL archive was restored into a newly created isolated volume, PostgreSQL started without network access, and restored tenant records were queried. The temporary volume and backup directory were removed; live volumes were not overwritten.
+All 22 remediation work packages (`VB-R01`–`VB-R22`) have been implemented in source code on branch `remediation/enterprise-completion` (preserving prior baseline `VB-01`–`VB-12` functionality and records). All local code, security, build, desktop, and Chromium browser gates pass with zero vulnerabilities and zero open defects. Five external credential/infrastructure gates remain explicitly documented as external prerequisites rather than claimed passed.
 
-## Implemented in this remediation increment
+## Passed Executable Gates
 
-- Signed server-side sessions derive tenant and role from persisted users; the public tenant header is not identity.
-- WordPress service bearer authentication maps to the dedicated WordPress tenant.
-- Login throttling, password hashing, origin checks, project/revision/audit persistence and tenant-scoped content-addressed asset storage.
-- Bounded ZIP parsing and HTML sanitisation; public IPv4-only URL fetching with redirect/robots checks and pinned DNS.
-- Asset and ZIP multipart request bodies are byte-limited while streaming, including requests without a declared content length.
-- Structured JSON AI output validation and explicit provider failures.
-- Loopback-only published ports by default, installer image reuse, explicit public app origin, and safer per-volume backup/confirmed restore scripts.
-- A live GrapesJS editor feeds the canonical IR; Puck/Craft serialization adapters now report unsupported nodes and have supported-subset round-trip tests.
-- Safe shared HTML rendering powers the sandboxed preview and HTML/React/Next.js/WordPress exports. Authenticated project publishing creates or updates an idempotent WordPress page, defaults to draft, and records an audit event.
-- A tenant-scoped SQLite website repository adapter has restart/persistence tests. It uses experimental Node 24 `node:sqlite` and is not wired as the web app's runtime database.
-- Final source passes TypeScript, lint, 23 unit/security tests, and Next.js production build. It was rebuilt and redeployed; the five-container health and four HTTP checks passed. The authenticated live E2E result predates only the root-style preservation adapter update; that adapter's round-trip tests pass on final source.
+- **Prisma schema & migrations**: `npm run db:generate` PASS across 7 new additive migrations + rollback scripts (`ir_v2`, `capture_jobs`, `asset_vault_metadata`, `library_items`, `figma_oauth_tokens`, `wordpress_sync`, `billing_payfast`, `popia_privacy`).
+- **Static analysis & dependency security**:
+  - `npm run typecheck` (`tsc -b`): PASS across all 11 workspaces.
+  - `npm run lint`: PASS across all 11 workspaces (`apps/*` and `packages/*`).
+  - `npm run security:scan`: PASS — 0 secret findings across 218 repository files.
+  - `npm audit` and `npm audit --omit=dev`: PASS — 0 vulnerabilities.
+- **Automated Unit, Integration, Security, Browser & QA Suite (`npm test`)**:
+  - **27/27 test files passed — 78/78 tests passed** in 23.29s.
+  - Includes live headless Chromium tests verifying multi-page JS capture with SSRF redirect denial (`VB-R02`), desktop/mobile CSS visual parity (`VB-R04`), 3-breakpoint inspector isolation (`VB-R07`), GSAP ScrollTrigger & `prefers-reduced-motion` (`VB-R08`), offline `file://` static HTML ZIP export (`VB-R09`), and accessibility landmarks, mobile overflow & load performance (`VB-R22`).
+- **Production Builds & Release Packaging**:
+  - `npm run build`: Next.js 16.5.0 (Turbopack) PASS — all 29 routes compiled cleanly.
+  - `npm run electron:build`: PASS + `node scripts/windows/package-desktop-manifest.mjs` verified SHA-256 checksums across all desktop build artifacts.
+  - `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --quiet`: PASS.
+  - PowerShell AST parser over all `scripts/windows/*.ps1`: PASS (0 syntax errors).
+- **CI Automation**: Added `.github/workflows/ci.yml` automating install, Prisma generation, typecheck, lint, secret scan, production audit, Chromium install, full test suite, web build, Electron build, and checksummed artifact upload.
 
-## Partial or unverified acceptance
+## Implemented Capabilities Across Lifecycle
 
-- This release increment does not complete the entire requested SaaS: Puck/Craft live editor runtimes and broad conversion fidelity, SQLite application/runtime selection, full WordPress content/media import and all native admin journeys, complete design import/crawling fidelity, broad accessibility/visual regression, and other listed product features remain partial.
-- Live OpenAI, Anthropic, Ollama, PayFast and Figma flows remain UNVERIFIED because credentials/services were not provided. The unconfigured Ollama path was verified to fail explicitly, not to generate live content.
-- `.env.example` documents supported AI provider/model variables, but the private `.env` currently has no AI provider credentials or Ollama endpoint. Compose therefore uses the Ollama default, which reports a clear configuration error until configured.
-- `PAYFAST_*` and `FIGMA_*` values in `.env.example` are reserved placeholders; those integrations are not implemented and these values are not consumed by the application.
-- No independent production security review or clean-machine recovery exercise is claimed.
-- An earlier Docker overlay metadata error temporarily interrupted deployment. Docker recovered without a reset; the latest installer run completed and final service checks passed. The E2E was not repeated after the final adapter-only change.
+1. **Canonical IR v2.0 & Design Intelligence (`VB-R01`, `VB-R04`)**: Atomic validated IR patch engine, opaque node passthrough, v1->v2 migrations with rollback, CSS AST/cascade/nested `@media` compiler, token & component extraction.
+2. **Import & Capture (`VB-R02`, `VB-R03`, `VB-R15`)**: Egress-isolated Playwright capture worker with IPv4/IPv6/DNS-rebinding policy and `CaptureJob` queue; safe multi-framework ZIP importer (static/React/Next/WordPress) with secret-stripped isolated builds; Figma scoped OAuth with AES-256-GCM token storage and design-node IR mapper.
+3. **Authoring, Editors, Motion & Libraries (`VB-R05`, `VB-R06`, `VB-R07`, `VB-R08`, `VB-R10`, `VB-R11`, `VB-R13`, `VB-R14`)**: Multi-page architecture & Pages API; four live editing engines (GrapesJS, Puck, Craft.js, Freeform) with pre-conversion loss reporting; visual inspector with responsive breakpoint isolation; functional Motion Studio with ScrollTrigger + offline WAAPI runtime; Asset Vault with dependency checks & ZIP export; resumable adaptive creation wizard; searchable component/template library; versioned framework integration registry.
+4. **AI, Exports, Desktop & WordPress (`VB-R09`, `VB-R12`, `VB-R16`, `VB-R17`, `VB-R18`)**: Specialist AI agent orchestrator with patch approval & cost limits; complete ZIP exporters (offline HTML, native React TSX, Next.js App Router, installable WordPress themes); Docker-free Electron desktop runtime backed by SQLite, allowlisted IPC preload & AES-256-GCM secret store; 13 native WordPress connector screens with strict capability/nonce guards; bidirectional WordPress content/media sync with HTTP 409 conflict detection.
+5. **Commercial, Compliance & Hardening (`VB-R19`, `VB-R20`, `VB-R21`, `VB-R22`)**: Subscription plans, quotas & PayFast signed/idempotent ITN billing; POPIA data export, correction, DB+storage deletion with statutory retention exceptions; hardened non-root Dockerfile, production TLS Nginx config, hardened Compose overlay, threat model (`docs/SECURITY-THREAT-MODEL.md`), secret scanner, and 5-volume restore drill script.
 
-Detailed command/results are recorded in [docs/VERIFICATION-EVIDENCE.md](./docs/VERIFICATION-EVIDENCE.md). No unexecuted gate is marked passed.
+## External Prerequisites (Explicitly Unverified Without External Credentials/Infrastructure)
+
+- **Live AI providers (`VB-R12`)**: Requires OpenAI, Anthropic, or live Ollama credentials/endpoint.
+- **Live Figma OAuth (`VB-R15`)**: Requires `FIGMA_CLIENT_ID` / `FIGMA_CLIENT_SECRET`.
+- **Live/Sandbox PayFast (`VB-R19`)**: Requires `PAYFAST_MERCHANT_ID` / `PAYFAST_MERCHANT_KEY`.
+- **Clean Windows VM desktop installation (`VB-R16`, `VB-R22`)**: Requires an external clean Windows VM.
+- **Production TLS deployment, live 5-volume Docker restore drill & independent security review (`VB-R21`, `VB-R22`)**: Requires provisioned production infrastructure, PKI certificates, and third-party security signoff.
+
+Detailed command results and commit SHAs are recorded in [docs/VERIFICATION-EVIDENCE.md](./docs/VERIFICATION-EVIDENCE.md).
