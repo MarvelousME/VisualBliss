@@ -658,7 +658,7 @@
   {
     "id": "VB-R12",
     "title": "AI agent orchestration",
-    "status": "planned",
+    "status": "implemented-live-unverified",
     "priority": "P1",
     "dependsOn": [
       "VB-R01",
@@ -677,7 +677,17 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/ai-agents.test.ts",
+      "tests/security-and-generation.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/agents with coordinator, specialist tasks, validated IR patch engine, approval gate, streaming event hooks, token/cost budget enforcement and cancel/resume checkpoints",
+      "Updated /api/ai/generate to use orchestrator with revision history and explicit 503/429 error reporting",
+      "Mock provider contract tests, invalid patch rejection, cost limits, approval gate and cancel/resume pass"
+    ],
+    "blocker": "Live OpenAI/Anthropic/Ollama provider credentials were not supplied"
   },
   {
     "id": "VB-R13",
