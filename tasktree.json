@@ -587,7 +587,7 @@
   {
     "id": "VB-R10",
     "title": "Asset Vault",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R02",
@@ -608,7 +608,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/asset-vault.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Added AssetStorageAdapter + LocalDiskAssetStorage with path-traversal confinement and magic-byte validators for PNG/JPEG/GIF/WebP/WOFF2/MP4/PDF",
+      "Added Asset metadata/provenance/tags and ProjectAssetLink Prisma schema + additive migration & rollback SQL",
+      "Implemented Asset Vault search, deduplication, dependency-aware deletion (409 when referenced), selected/all offline ZIP export and AssetVaultDrawer Studio UI",
+      "npm run db:generate, typecheck, lint, 55/55 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R11",

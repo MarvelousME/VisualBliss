@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
+import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import VisualInspector from "../components/inspector/VisualInspector";
@@ -28,6 +29,7 @@ export default function StudioPage() {
   const [busy, setBusy] = useState(false);
   const [editorMode, setEditorMode] = useState<StudioEditorMode>("preview");
   const [engineActions, setEngineActions] = useState<EditorActions | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -247,7 +249,7 @@ export default function StudioPage() {
           />
           <button className="nav-row" onClick={() => setNotice("Template library is not available yet")}><span>Templates</span><small>—</small></button>
           <button className="nav-row" onClick={() => setNotice("Component library is not available yet")}><span>Components</span><small>—</small></button>
-          <button className="nav-row" onClick={() => setNotice("Asset vault is available from project imports")}><span>Assets</span><small>—</small></button>
+          <button className="nav-row" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
           <button className="nav-row" onClick={() => setNotice("Motion timeline editing is not available yet")}><span>Motion</span><small>—</small></button>
         </nav>
         <div className="toolbox">
@@ -316,6 +318,29 @@ export default function StudioPage() {
           onClose={() => setRightOpen((value) => !value)}
         />
       </aside>
+
+      {vaultOpen && (
+        <AssetVaultDrawer
+          projectId={savedProjectId}
+          onClose={() => setVaultOpen(false)}
+          onInsertAsset={(asset) => {
+            const refId = `asset-ref-${asset.id}`;
+            applyPatch({
+              op: "upsertAsset",
+              asset: {
+                id: refId,
+                vaultAssetId: asset.id,
+                kind: asset.mimeType.startsWith("image/") ? "image" : asset.mimeType.startsWith("video/") ? "video" : "other",
+                mimeType: asset.mimeType,
+                filename: asset.filename,
+                alt: asset.alt
+              }
+            });
+            setNotice(`Added ${asset.filename} to project assets`);
+            setVaultOpen(false);
+          }}
+        />
+      )}
 
       {notice && <div className="toast" role="status" aria-live="polite" onClick={() => setNotice("")}>{notice}</div>}
     </main>
