@@ -485,7 +485,7 @@
   {
     "id": "VB-R07",
     "title": "Advanced visual inspector",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R06"
@@ -503,7 +503,15 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/visual-inspector.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Implemented tabbed keyboard-accessible VisualInspector (layout, typography, spacing, colors/tokens, responsive breakpoint scopes, accessibility and interactions) backed by validated IR patches",
+      "Verified Chromium 3-breakpoint isolation (1440px/768px/390px), CSS sanitization, accessibility rendering and JSON persistence round-trip",
+      "npm run typecheck, lint, 46/46 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R08",

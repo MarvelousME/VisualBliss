@@ -1,29 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
+import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
+import VisualInspector from "../components/inspector/VisualInspector";
 import PageManager from "../components/pages/PageManager";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
 type ProjectSummary = { id: string; name: string };
-
-function findNode(node: WebsiteNode, id: string): WebsiteNode | undefined {
-  if (node.id === id) return node;
-  for (const child of node.children) {
-    const found = findNode(child, id);
-    if (found) return found;
-  }
-}
-
-function updateNodeText(node: WebsiteNode, id: string, value: string): boolean {
-  if (node.id === id) {
-    node.props.text = value;
-    return true;
-  }
-  return node.children.some((child) => updateNodeText(child, id, value));
-}
 
 export default function StudioPage() {
   const [website, setWebsite] = useState<WebsiteIR>(demoWebsite);
@@ -79,18 +64,6 @@ export default function StudioPage() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Patch could not be applied");
     }
-  }
-
-  function updateText(value: string) {
-    setHistory((items) => [...items, structuredClone(website)]);
-    setFuture([]);
-    setWebsite((current) => {
-      const copy = structuredClone(current);
-      const active = getActivePage(copy);
-      updateNodeText(active.root, selected, value);
-      copy.root = active.root;
-      return copy;
-    });
   }
 
   async function openProject(projectId: string) {
@@ -246,14 +219,6 @@ export default function StudioPage() {
     }
   }
 
-  const selectedNode = findNode(website.root, selected);
-  const textNodes: WebsiteNode[] = [];
-  function collectTextNodes(node: WebsiteNode) {
-    if (typeof node.props.text === "string") textNodes.push(node);
-    node.children.forEach(collectTextNodes);
-  }
-  collectTextNodes(website.root);
-
   return (
     <main className="studio-shell">
       <aside className={`left-panel ${leftOpen ? "" : "closed"}`}>
@@ -344,14 +309,13 @@ export default function StudioPage() {
       </section>
 
       <aside className={`right-panel ${rightOpen ? "" : "closed"}`}>
-        <div className="inspector-header"><strong>Inspector</strong><button onClick={() => setRightOpen((value) => !value)} aria-label="Toggle inspector">×</button></div>
-        <label>SELECT ELEMENT
-          <select value={selected} onChange={(event) => setSelected(event.target.value)}>
-            {textNodes.map((node) => <option key={node.id} value={node.id}>{node.type}: {String(node.props.text).slice(0, 40)}</option>)}
-          </select>
-        </label>
-        <label>TEXT CONTENT <textarea aria-label="Selected text content" value={String(selectedNode?.props.text ?? "")} onChange={(event) => updateText(event.target.value)} rows={5} /></label>
-        <p className="source-map">Source: {selectedNode?.source?.engine ?? "visualbliss"} / {selectedNode?.source?.sourceId ?? selectedNode?.id}</p>
+        <VisualInspector
+          website={website}
+          selectedNodeId={selected}
+          onSelect={setSelected}
+          onPatch={applyPatch}
+          onClose={() => setRightOpen((value) => !value)}
+        />
       </aside>
 
       {notice && <div className="toast" role="status" aria-live="polite" onClick={() => setNotice("")}>{notice}</div>}
