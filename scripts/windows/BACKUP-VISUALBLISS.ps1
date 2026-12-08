@@ -33,17 +33,27 @@ try {
             --mount "type=bind,source=$destinationPath,target=/backup" `
             alpine:3.21 sh -c "tar -czf '/backup/$archiveName' -C /data ."
         if ($LASTEXITCODE -ne 0) { throw "Backup failed for Docker volume '$volume'." }
-        $archives += [pscustomobject]@{ volume = $name; archive = $archiveName }
+
+        $archiveFullPath = Join-Path $destinationPath $archiveName
+        $hash = (Get-FileHash -LiteralPath $archiveFullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $bytes = (Get-Item -LiteralPath $archiveFullPath).Length
+        $archives += [pscustomobject]@{
+            volume = $name
+            archive = $archiveName
+            sha256 = $hash
+            bytes = $bytes
+        }
     }
 
     $manifest = [pscustomobject]@{
-        formatVersion = 1
+        formatVersion = 2
         createdAt = (Get-Date).ToUniversalTime().ToString('o')
         archives = $archives
         credentialsIncluded = $false
     }
-    $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $destinationPath "manifest-$stamp.json")
-    Write-Host "Backed up $($archives.Count) VisualBliss volumes to $destinationPath"
+    $manifestPath = Join-Path $destinationPath "manifest-$stamp.json"
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $manifestPath
+    Write-Host "Backed up $($archives.Count) VisualBliss volumes to $destinationPath (manifest: $manifestPath)"
     Write-Warning "Secrets from .env are intentionally excluded; preserve them using your approved secret-management process."
 }
 finally {
