@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Puck, type Config, type Data } from "@puckeditor/core";
-import "@puckeditor/core/puck.css";
+import "@puckeditor/core/no-external.css";
 import { irToPuck, puckToIR, type WebsiteIR } from "@visualbliss/shared";
 import type { EditorHostProps } from "./EditorContract";
 
@@ -272,6 +272,7 @@ export default function PuckEditorHost({ website, onChange, onSelect, onActions,
       <Puck
         config={config}
         data={initialData}
+        iframe={{ enabled: false }}
         onChange={handleChange}
         onPublish={handleChange}
         overrides={{

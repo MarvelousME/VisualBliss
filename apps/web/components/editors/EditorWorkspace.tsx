@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { Component, useState, type ReactNode } from "react";
 import {
   analyzeEngineSwitchLoss,
   getActivePage,
@@ -17,6 +17,40 @@ import type { EditorActions, StudioEditorMode } from "./EditorContract";
 
 const PuckEditorHost = dynamic(() => import("./PuckEditorHost"), { ssr: false });
 const CraftEditorHost = dynamic(() => import("./CraftEditorHost"), { ssr: false });
+
+class EditorErrorBoundary extends Component<
+  { engine: string; onFallback: () => void; children: ReactNode },
+  { error: string | null }
+> {
+  state: { error: string | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error: error?.message || "Editor failed to initialize" };
+  }
+
+  componentDidUpdate(prevProps: { engine: string }) {
+    if (prevProps.engine !== this.props.engine && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="loss-report-banner" role="alert">
+          <div>
+            <strong>{this.props.engine} editor error:</strong> {this.state.error}
+          </div>
+          <div className="loss-report-actions">
+            <button type="button" onClick={() => this.setState({ error: null })}>Retry</button>
+            <button type="button" className="primary" onClick={this.props.onFallback}>Return to Preview</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface EditorWorkspaceProps {
   mode: StudioEditorMode;
@@ -126,6 +160,7 @@ export default function EditorWorkspace({
       )}
 
       <div className="canvas-area">
+        <EditorErrorBoundary engine={mode} onFallback={() => onModeChange("preview")}>
         {mode === "grapesjs" ? (
           <div className={`grapes-editor-frame ${viewport}`}>
             <GrapesEditor
@@ -188,6 +223,7 @@ export default function EditorWorkspace({
             />
           </div>
         )}
+        </EditorErrorBoundary>
       </div>
     </div>
   );
