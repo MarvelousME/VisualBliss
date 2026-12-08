@@ -12,6 +12,7 @@
     { "path": "./packages/design-intelligence" },
     { "path": "./packages/motion" },
     { "path": "./packages/exporters" },
-    { "path": "./packages/agents" }
+    { "path": "./packages/agents" },
+    { "path": "./packages/library" }
   ]
 }

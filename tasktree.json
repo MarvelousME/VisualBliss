@@ -692,7 +692,7 @@
   {
     "id": "VB-R13",
     "title": "Template and component libraries",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R04",
@@ -711,7 +711,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/library.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/library with built-in searchable sections/components, ID remapping, variant overrides and deduplicated asset dependency merging",
+      "Added tenant-scoped LibraryItem Prisma model, migration + rollback SQL, /api/library CRUD route and LibraryDrawer Studio UI",
+      "Verified creating, searching and inserting reusable components across multiple pages with remapped IDs, variants and assets",
+      "npm run db:generate, typecheck, lint, library tests pass"
+    ]
   },
   {
     "id": "VB-R14",
