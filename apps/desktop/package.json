@@ -5,12 +5,23 @@
   "main": "dist/main.js",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "package:win": "tsc -p tsconfig.json && node ../../scripts/windows/package-desktop-manifest.mjs"
   },
   "dependencies": {
+    "@visualbliss/shared": "1.0.0",
     "electron": "^45.6.1"
   },
   "devDependencies": {
     "tsx": "^4.20.5"
+  },
+  "build": {
+    "appId": "com.visualbliss.studio",
+    "productName": "VisualBliss Studio",
+    "win": {
+      "target": ["nsis", "portable"],
+      "artifactName": "VisualBliss-Studio-Setup-${version}.exe"
+    },
+    "files": ["dist/**/*", "package.json"]
   }
 }

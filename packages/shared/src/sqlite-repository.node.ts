@@ -66,6 +66,23 @@ export class SqliteWebsiteRepository implements WebsiteRepository {
     return row ? JSON.parse(row.payload) as unknown : null;
   }
 
+  async listProjects(tenantId: string): Promise<Array<{ id: string; payload: unknown; updatedAt: string }>> {
+    const rows = this.database.prepare(
+      "SELECT project_id, payload, updated_at FROM website_projects WHERE tenant_id = ? ORDER BY updated_at DESC"
+    ).all(tenantId) as Array<{ project_id: string; payload: string; updated_at: string }>;
+    return rows.map((r) => ({ id: r.project_id, payload: JSON.parse(r.payload) as unknown, updatedAt: r.updated_at }));
+  }
+
+  async deleteProject(tenantId: string, projectId: string): Promise<boolean> {
+    const res = this.database.prepare(
+      "DELETE FROM website_projects WHERE tenant_id = ? AND project_id = ?"
+    ).run(tenantId, projectId);
+    this.database.prepare(
+      "DELETE FROM website_revisions WHERE tenant_id = ? AND project_id = ?"
+    ).run(tenantId, projectId);
+    return Number(res.changes ?? 0) > 0;
+  }
+
   async saveProject(tenantId: string, projectId: string, value: unknown): Promise<void> {
     this.database.prepare(`
       INSERT INTO website_projects (tenant_id, project_id, payload, updated_at)

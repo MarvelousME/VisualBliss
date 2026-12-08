@@ -792,7 +792,7 @@
   {
     "id": "VB-R16",
     "title": "Independent desktop runtime",
-    "status": "planned",
+    "status": "implemented-vm-unverified",
     "priority": "P1",
     "dependsOn": [
       "VB-R02",
@@ -819,7 +819,18 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/desktop-runtime.test.ts",
+      "npm run electron:build"
+    ],
+    "acceptanceEvidence": [
+      "Implemented embedded Docker-free desktop local runtime (apps/desktop/src/local-runtime.ts) backed by SqliteWebsiteRepository with per-launch bearer token",
+      "Implemented strict allowlisted preload contextBridge (apps/desktop/src/preload.ts) and AES-256-GCM DesktopSecretStore",
+      "Added Windows installer packaging config (apps/desktop/package.json) and checksummed manifest generator",
+      "Verified offline create/edit/export, restart recovery, secret persistence, IPC isolation and npm run electron:build"
+    ],
+    "blocker": "Clean Windows VM installer execution requires an external clean Windows VM"
   },
   {
     "id": "VB-R17",
