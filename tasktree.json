@@ -416,7 +416,7 @@
   {
     "id": "VB-R05",
     "title": "Multi-page website architecture",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R01"
@@ -435,7 +435,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/multi-page.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Added multi-page IR helpers (packages/shared/src/pages.ts), atomic applyProjectPatches transaction in project-service.ts, and tenant-scoped Pages CRUD API routes",
+      "Added live PageManager Studio UI with page creation, route uniqueness validation, SEO metadata editing, shared layout attachment and active page preview switching",
+      "Verified 3-page creation, preview navigation, rollback, duplicate route 409 rejection, VIEWER 403 rejection and cross-tenant 404 isolation",
+      "npm run typecheck, lint, 44/44 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R06",

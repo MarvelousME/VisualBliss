@@ -3,8 +3,10 @@ import { Prisma } from "@prisma/client";
 import {
   AnyWebsiteIRSchema,
   WebsiteIRSchema,
+  applyIRPatches,
   migrateIRv1ToV2,
   validateWebsiteIRIntegrity,
+  type IRPatchOperation,
   type WebsiteIR
 } from "@visualbliss/shared";
 import type { Principal } from "./auth";
@@ -150,4 +152,55 @@ export async function migrateStoredProjectToV2(principal: Principal, projectId: 
   });
 
   return { project: result.updated, website: migrated, migrated: true, migratedRevisionId: result.migratedRev.id };
+}
+
+/**
+ * Atomically applies validated IR patch operations to a tenant-scoped project,
+ * creating a new immutable revision and audit log entry within one DB transaction.
+ */
+export async function applyProjectPatches(
+  principal: Principal,
+  projectId: string,
+  operations: IRPatchOperation[],
+  label = "IR patch update"
+) {
+  const existing = await prisma.project.findFirst({
+    where: { id: projectId, tenantId: principal.tenantId },
+    select: { id: true, name: true, ir: true }
+  });
+  if (!existing) return null;
+
+  const currentIR = WebsiteIRSchema.parse(existing.ir);
+  const patched = applyIRPatches(currentIR, operations);
+  const nextIR = patched.website;
+
+  const project = await prisma.$transaction(async (tx) => {
+    const updated = await tx.project.update({
+      where: { id: projectId },
+      data: {
+        name: nextIR.title.trim().slice(0, 160),
+        irSchemaVersion: nextIR.schemaVersion,
+        ir: json(nextIR)
+      }
+    });
+    const revision = await tx.revision.create({
+      data: {
+        projectId,
+        irSchemaVersion: nextIR.schemaVersion,
+        ir: json(nextIR),
+        label: label.trim().slice(0, 120)
+      }
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId: principal.tenantId,
+        actorId: principal.subject,
+        action: "project.patched",
+        metadata: { projectId, operations: operations.map((o) => o.op), revisionId: revision.id }
+      }
+    });
+    return { updated, revision };
+  });
+
+  return { project: project.updated, revision: project.revision, website: nextIR };
 }

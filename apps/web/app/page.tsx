@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { demoWebsite, renderWebsiteHtml, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
+import { demoWebsite, getActivePage, renderPageHtml, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
 import GrapesEditor, { type GrapesEditorActions } from "./GrapesEditor";
+import PageManager from "../components/pages/PageManager";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
 type ProjectSummary = { id: string; name: string };
@@ -253,6 +254,17 @@ export default function StudioPage() {
               </button>
             ))}
           </div>
+          <PageManager
+            website={website}
+            onChange={(next, msg) => {
+              setHistory((items) => [...items, structuredClone(website)]);
+              setFuture([]);
+              setWebsite(next);
+              const nextActive = getActivePage(next);
+              setSelected(nextActive.root.children[0]?.children[0]?.id ?? nextActive.root.children[0]?.id ?? nextActive.root.id);
+              if (msg) setNotice(msg);
+            }}
+          />
           <button className="nav-row" onClick={() => setNotice("Template library is not available yet")}><span>Templates</span><small>—</small></button>
           <button className="nav-row" onClick={() => setNotice("Component library is not available yet")}><span>Components</span><small>—</small></button>
           <button className="nav-row" onClick={() => setNotice("Asset vault is available from project imports")}><span>Assets</span><small>—</small></button>
@@ -300,8 +312,8 @@ export default function StudioPage() {
             </div>
           ) : (
             <div className={`canvas-frame ${preview}`}>
-              <div className="browser-chrome"><i /><i /><i /><span>{website.title}</span></div>
-              <iframe className="site-preview-iframe" title={`${website.title} responsive preview`} sandbox="" srcDoc={renderWebsiteHtml(website)} />
+              <div className="browser-chrome"><i /><i /><i /><span>{website.title} {getActivePage(website).route}</span></div>
+              <iframe className="site-preview-iframe" title={`${website.title} responsive preview`} sandbox="" srcDoc={renderPageHtml(website, website.activePageId)} />
             </div>
           )}
         </div>
