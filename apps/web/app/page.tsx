@@ -36,6 +36,7 @@ export default function StudioPage() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [figmaConnected, setFigmaConnected] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -51,6 +52,11 @@ export default function StudioPage() {
         }
         if (!session.ok) throw new Error("Unable to validate your session");
         await refreshProjects();
+        const figmaRes = await fetch("/api/integrations/figma").catch(() => null);
+        if (figmaRes?.ok) {
+          const figmaStatus = await figmaRes.json().catch(() => null);
+          setFigmaConnected(Boolean(figmaStatus?.connected));
+        }
       } catch {
         setNotice("Unable to validate your session");
       }
@@ -328,7 +334,7 @@ export default function StudioPage() {
 
       {wizardOpen && (
         <CreationWizard
-          figmaEnabled={false}
+          figmaEnabled={figmaConnected}
           onClose={() => setWizardOpen(false)}
           onProjectCreated={(id, createdSite, msg) => {
             setSavedProjectId(id);

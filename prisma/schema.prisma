@@ -15,9 +15,10 @@ model Tenant {
   projects     Project[]
   assets       Asset[]
   auditLogs    AuditLog[]
-  captureJobs  CaptureJob[]
-  libraryItems LibraryItem[]
-  createdAt    DateTime      @default(now())
+  captureJobs       CaptureJob[]
+  libraryItems      LibraryItem[]
+  integrationTokens IntegrationToken[]
+  createdAt         DateTime           @default(now())
   updatedAt    DateTime      @updatedAt
 }
 
@@ -163,4 +164,21 @@ model LibraryItem {
   updatedAt   DateTime @updatedAt
 
   @@index([tenantId, kind])
+}
+
+model IntegrationToken {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  tenant                Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  provider              String
+  scopes                String[]  @default([])
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  expiresAt             DateTime?
+  revokedAt             DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([tenantId, provider])
+  @@index([tenantId, provider])
 }

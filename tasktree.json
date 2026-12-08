@@ -758,7 +758,7 @@
   {
     "id": "VB-R15",
     "title": "Figma and design import",
-    "status": "planned",
+    "status": "implemented-live-unverified",
     "priority": "P1",
     "dependsOn": [
       "VB-R04",
@@ -777,7 +777,17 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/figma-import.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Implemented scoped Figma OAuth initiation, signed CSRF state callback, AES-256-GCM encrypted IntegrationToken lifecycle and revocation",
+      "Implemented mapFigmaFileToIR supporting FRAME/Auto Layout/TEXT/IMAGE/BUTTON/tokens and opaque passthrough + lossReport for unsupported constructs",
+      "Wired CreationWizard Figma branch gating to live /api/integrations/figma connection status",
+      "Mock OAuth, token encryption/revocation and Figma fixture mapping tests pass"
+    ],
+    "blocker": "Live Figma OAuth client credentials (FIGMA_CLIENT_ID / FIGMA_CLIENT_SECRET) were not supplied"
   },
   {
     "id": "VB-R16",
