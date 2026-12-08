@@ -11,6 +11,7 @@
   "dependencies": {
     "@craftjs/core": "^0.2.12",
     "@puckeditor/core": "^0.24.2",
+    "@visualbliss/importers": "1.0.0",
     "@visualbliss/shared": "1.0.0",
     "grapesjs": "^0.22.10",
     "next": "^16.5.0",

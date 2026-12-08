@@ -28,6 +28,7 @@ function safeUrl(value: string, allowExternal: boolean): string | undefined {
   const trimmed = value.trim();
   if (!trimmed || /^(?:javascript|data|vbscript|file):/i.test(trimmed)) return undefined;
   if (/^(?:#|\/(?!\/)|\.\.?\/)/.test(trimmed)) return trimmed;
+  if (/^[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*(?:[?#][^\s]*)?$/.test(trimmed)) return trimmed;
   try {
     const url = new URL(trimmed);
     if (allowExternal && ["http:", "https:", "mailto:", "tel:"].includes(url.protocol)) return trimmed;

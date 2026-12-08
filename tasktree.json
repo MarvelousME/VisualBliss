@@ -347,7 +347,7 @@
   {
     "id": "VB-R03",
     "title": "Multi-framework ZIP import",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R01"
@@ -366,7 +366,17 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/zip-importers.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/importers workspace package with streaming yauzl safety controls",
+      "Imports static HTML, React/Vite, Next.js App Router and WordPress theme fixtures into multi-page IR v2 with resolved AssetReferences",
+      "Rejects path traversal, symlinks, encrypted entries, duplicate entries and expansion bombs",
+      "Reports unsupported server behavior (API routes, middleware, Server Actions, PHP templates) and enforces explicit approval + secret-stripped isolated builds",
+      "npm run typecheck, lint, 39/39 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R04",
