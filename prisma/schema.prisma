@@ -18,7 +18,9 @@ model Tenant {
   captureJobs       CaptureJob[]
   libraryItems      LibraryItem[]
   integrationTokens IntegrationToken[]
-  createdAt         DateTime           @default(now())
+  subscription      Subscription?
+  paymentEvents     PaymentWebhookEvent[]
+  createdAt         DateTime              @default(now())
   updatedAt    DateTime      @updatedAt
 }
 
@@ -200,4 +202,32 @@ model WordPressSyncMapping {
 
   @@unique([tenantId, projectId, pageId])
   @@index([tenantId, remotePostId])
+}
+
+model Subscription {
+  id                     String    @id @default(cuid())
+  tenantId               String    @unique
+  tenant                 Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  planCode               String    @default("FREE")
+  status                 String    @default("ACTIVE")
+  payfastToken           String?
+  currentPeriodStart     DateTime  @default(now())
+  currentPeriodEnd       DateTime?
+  cancelledAt            DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+}
+
+model PaymentWebhookEvent {
+  id              String   @id @default(cuid())
+  tenantId        String?
+  tenant          Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  provider        String   @default("payfast")
+  providerEventId String   @unique
+  paymentStatus   String
+  amountGross     String
+  payload         Json
+  processedAt     DateTime @default(now())
+
+  @@index([tenantId, processedAt])
 }

@@ -902,7 +902,7 @@
   {
     "id": "VB-R19",
     "title": "SaaS subscriptions and PayFast",
-    "status": "planned",
+    "status": "implemented-live-unverified",
     "priority": "P2",
     "dependsOn": [],
     "files": [
@@ -918,7 +918,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/billing-payfast.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Added Subscription and PaymentWebhookEvent Prisma models + additive migration & rollback SQL",
+      "Implemented PayFast MD5 signature generation/constant-time verification, server ITN validation, duplicate callback idempotency, plan entitlements (FREE/PRO/ENTERPRISE), quota enforcement and subscription cancellation",
+      "Verified invalid signature 403 rejection, valid ITN activation, duplicate callback idempotency, cancellation downgrade and quota enforcement"
+    ],
+    "blocker": "Live/sandbox PayFast merchant credentials (PAYFAST_MERCHANT_ID / PAYFAST_MERCHANT_KEY) were not supplied"
   },
   {
     "id": "VB-R20",
