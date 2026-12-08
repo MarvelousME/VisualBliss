@@ -20,6 +20,7 @@ model Tenant {
   integrationTokens IntegrationToken[]
   subscription      Subscription?
   paymentEvents     PaymentWebhookEvent[]
+  privacyRequests   PrivacyRequest[]
   createdAt         DateTime              @default(now())
   updatedAt    DateTime      @updatedAt
 }
@@ -230,4 +231,19 @@ model PaymentWebhookEvent {
   processedAt     DateTime @default(now())
 
   @@index([tenantId, processedAt])
+}
+
+model PrivacyRequest {
+  id                  String    @id @default(cuid())
+  tenantId            String
+  tenant              Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorId             String
+  requestType         String
+  status              String    @default("COMPLETED")
+  retentionExceptions Json      @default("[]")
+  summary             Json      @default("{}")
+  createdAt           DateTime  @default(now())
+  completedAt         DateTime?
+
+  @@index([tenantId, createdAt])
 }

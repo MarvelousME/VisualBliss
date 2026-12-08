@@ -932,7 +932,7 @@
   {
     "id": "VB-R20",
     "title": "POPIA operational workflows",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P2",
     "dependsOn": [
       "VB-R10",
@@ -940,7 +940,12 @@
     ],
     "files": [
       "prisma/schema.prisma",
-      "NEW apps/web/app/api/privacy"
+      "prisma/migrations/20261208070000_popia_privacy/migration.sql",
+      "prisma/migrations/20261208070000_popia_privacy/rollback.sql",
+      "apps/web/app/api/privacy/export/route.ts",
+      "apps/web/app/api/privacy/correction/route.ts",
+      "apps/web/app/api/privacy/deletion/route.ts",
+      "docs/POPIA-RETENTION-POLICY.md"
     ],
     "implementationContract": "Implement authorized data access/export, correction, deletion, retention and audit policies; document legal retention exceptions.",
     "acceptanceTests": "Exercise export and deletion across DB/storage; verify authorization, retention exceptions and audit evidence.",
@@ -951,7 +956,15 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/popia-privacy.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Added PrivacyRequest Prisma model + additive migration & rollback SQL and POPIA retention policy documentation (docs/POPIA-RETENTION-POLICY.md)",
+      "Implemented authorized POPIA endpoints: /api/privacy/export (full data-subject bundle), /api/privacy/correction (profile correction with audit trail) and /api/privacy/deletion (DB + MinIO asset deletion with legal billing/audit retention exceptions)",
+      "Verified RBAC/authz enforcement, storage & DB erasure, billing/audit retention preservation and PrivacyRequest audit evidence in tests/popia-privacy.test.ts"
+    ]
   },
   {
     "id": "VB-R21",
