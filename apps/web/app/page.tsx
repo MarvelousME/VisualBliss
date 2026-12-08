@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
+import CreationWizard from "../components/wizard/CreationWizard";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import VisualInspector from "../components/inspector/VisualInspector";
@@ -30,6 +31,7 @@ export default function StudioPage() {
   const [editorMode, setEditorMode] = useState<StudioEditorMode>("preview");
   const [engineActions, setEngineActions] = useState<EditorActions | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -228,6 +230,7 @@ export default function StudioPage() {
         <div className="brand"><span className="brand-mark">V</span><strong>VISUALBLISS</strong></div>
         <nav aria-label="Primary navigation">
           <button className="nav-row" onClick={newProject}><span>New project</span><small>+</small></button>
+          <button className="nav-row" onClick={() => setWizardOpen(true)}><span>Creation Wizard</span><small>✦</small></button>
           <p className="sidebar-label">PROJECTS</p>
           <div className="project-list">
             {projects.map((project) => (
@@ -318,6 +321,24 @@ export default function StudioPage() {
           onClose={() => setRightOpen((value) => !value)}
         />
       </aside>
+
+      {wizardOpen && (
+        <CreationWizard
+          figmaEnabled={false}
+          onClose={() => setWizardOpen(false)}
+          onProjectCreated={(id, createdSite, msg) => {
+            setSavedProjectId(id);
+            setWebsite(createdSite);
+            const active = getActivePage(createdSite);
+            setSelected(active.root.children[0]?.children[0]?.id ?? active.root.children[0]?.id ?? active.root.id);
+            setHistory([]);
+            setFuture([]);
+            setWizardOpen(false);
+            setNotice(msg);
+            void refreshProjects();
+          }}
+        />
+      )}
 
       {vaultOpen && (
         <AssetVaultDrawer

@@ -622,7 +622,7 @@
   {
     "id": "VB-R11",
     "title": "Adaptive creation wizard",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R02",
@@ -644,7 +644,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/creation-wizard.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Implemented resumable CreationWizard with manual, AI, URL, ZIP and Figma-gated design branches",
+      "Persists draft state across reloads safely without faking running state; supports AbortController cancellation and CaptureJob cancellation",
+      "Surfaces explicit backend errors with zero fake success",
+      "npm run typecheck, lint, creation-wizard tests pass"
+    ]
   },
   {
     "id": "VB-R12",
