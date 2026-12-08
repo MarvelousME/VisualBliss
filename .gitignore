@@ -9,3 +9,4 @@ playwright-report/
 *.log
 *.zip
 database/*.db
+*.tsbuildinfo

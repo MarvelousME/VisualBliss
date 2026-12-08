@@ -277,7 +277,7 @@
   {
     "id": "VB-R01",
     "title": "Canonical IR v2 and migrations",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [],
     "files": [
@@ -294,7 +294,19 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/website-ir.test.ts",
+      "tests/adapters-and-render.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Canonical IR v2.0 schema with pages, stable IDs, responsive rules, motion, interactions, asset refs and opaque passthrough",
+      "v1.0->v2.0 non-destructive migration preserving original revisions",
+      "Referential integrity & unique ID validation",
+      "Opaque node round-trip across GrapesJS/Puck/Craft.js",
+      "Copied SQLite DB migration and rollback verified; Prisma migration + rollback SQL added",
+      "npm run db:generate, typecheck, lint, 29/29 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R02",

@@ -53,7 +53,7 @@ export default function GrapesEditor({ website, onChange, onSelect, onActions }:
             title: website.title,
             rootStyles: website.root.styles.base ?? {},
             components: instance?.getComponents().toJSON() ?? []
-          }, website.projectId);
+          }, website.projectId, website);
           onChange(result.website);
           setError(result.report.warnings.join(" "));
         } catch (conversionError) {
