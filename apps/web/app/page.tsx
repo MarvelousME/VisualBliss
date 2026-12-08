@@ -7,6 +7,7 @@ import CreationWizard from "../components/wizard/CreationWizard";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import VisualInspector from "../components/inspector/VisualInspector";
+import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
 import LibraryDrawer from "../components/library/LibraryDrawer";
 import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
@@ -34,6 +35,7 @@ export default function StudioPage() {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -255,7 +257,7 @@ export default function StudioPage() {
           <button className="nav-row" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
           <button className="nav-row" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
           <button className="nav-row" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
-          <button className="nav-row" onClick={() => setNotice("Motion timeline editing is not available yet")}><span>Motion</span><small>—</small></button>
+          <button className="nav-row" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
         </nav>
         <div className="toolbox">
           <p>ELEMENTS</p>
@@ -338,6 +340,19 @@ export default function StudioPage() {
             setWizardOpen(false);
             setNotice(msg);
             void refreshProjects();
+          }}
+        />
+      )}
+
+      {integrationsOpen && (
+        <IntegrationsDrawer
+          website={website}
+          onClose={() => setIntegrationsOpen(false)}
+          onChange={(next, msg) => {
+            setHistory((items) => [...items, structuredClone(website)]);
+            setFuture([]);
+            setWebsite(next);
+            setNotice(msg);
           }}
         />
       )}

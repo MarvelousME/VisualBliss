@@ -13,6 +13,7 @@
     { "path": "./packages/motion" },
     { "path": "./packages/exporters" },
     { "path": "./packages/agents" },
-    { "path": "./packages/library" }
+    { "path": "./packages/library" },
+    { "path": "./packages/integrations" }
   ]
 }

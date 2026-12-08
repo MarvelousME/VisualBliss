@@ -725,7 +725,7 @@
   {
     "id": "VB-R14",
     "title": "Framework integration registry",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R08",
@@ -744,7 +744,16 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/integrations.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/integrations versioned adapter registry covering CSS (Tailwind, Bootstrap), motion (GSAP, Framer Motion) and 3D (Three.js)",
+      "Enforces conflict rejection, target format compatibility checks and strict anti-script-injection validation",
+      "Wired IntegrationsDrawer into Studio UI and verified TypeScript compilation of generated adapter export hooks",
+      "npm run typecheck, lint, integrations tests pass"
+    ]
   },
   {
     "id": "VB-R15",
