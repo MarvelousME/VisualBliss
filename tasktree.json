@@ -381,7 +381,7 @@
   {
     "id": "VB-R04",
     "title": "Design intelligence compiler",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P0",
     "dependsOn": [
       "VB-R01",
@@ -401,7 +401,17 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/design-intelligence.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Created @visualbliss/design-intelligence with recursive CSS AST parser, specificity cascade, nested @media, pseudo-classes/elements and :root var resolution",
+      "Extracts observed :root design tokens vs inferred palette/typography/radius tokens with calibrated confidence",
+      "Detects repeating reusable component patterns and merges observed Playwright computed styles with explicit observed-vs-inferred provenance",
+      "Verified golden fixture cascade, nested media, pseudo-elements, unsupported feature reporting and real Chromium desktop+mobile visual/computed-style parity",
+      "npm run typecheck, lint, 42/42 vitest tests pass"
+    ]
   },
   {
     "id": "VB-R05",

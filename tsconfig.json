@@ -8,6 +8,7 @@
     { "path": "./apps/desktop" },
     { "path": "./apps/scraper-worker" },
     { "path": "./packages/shared" },
-    { "path": "./packages/importers" }
+    { "path": "./packages/importers" },
+    { "path": "./packages/design-intelligence" }
   ]
 }

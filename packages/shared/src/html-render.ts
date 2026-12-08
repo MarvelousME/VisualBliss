@@ -106,6 +106,7 @@ function renderStylesheet(website: WebsiteIR, page: WebsitePage): string {
     ...(layout?.footer ? collectAllNodes(layout.footer) : [])
   ];
 
+  const baseRules: string[] = [];
   const desktopRules: string[] = [];
   const tabletRules: string[] = [];
   const mobileRules: string[] = [];
@@ -113,6 +114,10 @@ function renderStylesheet(website: WebsiteIR, page: WebsitePage): string {
 
   for (const node of nodes) {
     const sel = `[data-vb-id="${sanitizeCssSelectorId(node.id)}"]`;
+    if (node.styles.base) {
+      const css = styleMapToCss(node.styles.base);
+      if (css) baseRules.push(`${sel}{${css}}`);
+    }
     if (node.styles.desktop) {
       const css = styleMapToCss(node.styles.desktop);
       if (css) desktopRules.push(`${sel}{${css}}`);
@@ -141,6 +146,7 @@ function renderStylesheet(website: WebsiteIR, page: WebsitePage): string {
     }
   }
 
+  if (baseRules.length) rules.unshift(...baseRules);
   if (desktopRules.length) rules.push(`@media (min-width:1025px){${desktopRules.join("")}}`);
   if (tabletRules.length) rules.push(`@media (max-width:1024px){${tabletRules.join("")}}`);
   if (mobileRules.length) rules.push(`@media (max-width:640px){${mobileRules.join("")}}`);
@@ -179,13 +185,15 @@ function renderStylesheet(website: WebsiteIR, page: WebsitePage): string {
   return rules.join("\n");
 }
 
-function renderNode(node: WebsiteNode, website: WebsiteIR): string {
+function renderNode(node: WebsiteNode, website: WebsiteIR, inlineBaseStyles: boolean): string {
   if (node.hidden) return "";
 
   const tag = resolveTag(node);
   const attributes: string[] = [`data-vb-id="${escapeHtml(sanitizeCssSelectorId(node.id))}"`];
-  const styles = styleMapToCss(node.styles.base);
-  if (styles) attributes.push(`style="${escapeHtml(styles)}"`);
+  if (inlineBaseStyles) {
+    const styles = styleMapToCss(node.styles.base);
+    if (styles) attributes.push(`style="${escapeHtml(styles)}"`);
+  }
 
   const ariaLabel = node.accessibility?.ariaLabel ?? node.props["aria-label"];
   if (typeof ariaLabel === "string" && ariaLabel) attributes.push(`aria-label="${escapeHtml(ariaLabel)}"`);
@@ -242,20 +250,21 @@ function renderNode(node: WebsiteNode, website: WebsiteIR): string {
   }
 
   const text = typeof node.props.text === "string" ? escapeHtml(node.props.text) : "";
-  const children = node.children.map((child) => renderNode(child, website)).join("");
+  const children = node.children.map((child) => renderNode(child, website, inlineBaseStyles)).join("");
   const content = node.type === "button" && !children ? text || "Button" : `${text}${children}`;
   if (node.type === "video") attributes.push("controls");
   return `<${tag}${attributes.length ? ` ${attributes.join(" ")}` : ""}>${content}</${tag}>`;
 }
 
-export function renderPageMarkup(websiteInput: unknown, pageId?: string): string {
+export function renderPageMarkup(websiteInput: unknown, pageId?: string, options?: { inlineBaseStyles?: boolean }): string {
   const website = WebsiteIRSchema.parse(websiteInput);
   const page = pageId ? website.pages.find((p) => p.id === pageId) ?? getActivePage(website) : getActivePage(website);
   const layout = page.layoutId ? website.sharedLayouts.find((l) => l.id === page.layoutId) : undefined;
+  const inline = options?.inlineBaseStyles ?? true;
 
-  const headerHtml = layout?.header ? renderNode(layout.header, website) : "";
-  const mainHtml = renderNode(page.root, website);
-  const footerHtml = layout?.footer ? renderNode(layout.footer, website) : "";
+  const headerHtml = layout?.header ? renderNode(layout.header, website, inline) : "";
+  const mainHtml = renderNode(page.root, website, inline);
+  const footerHtml = layout?.footer ? renderNode(layout.footer, website, inline) : "";
 
   return `${headerHtml}${mainHtml}${footerHtml}`;
 }
@@ -289,7 +298,7 @@ export function renderPageHtml(websiteInput: unknown, pageId?: string): string {
   if (page.seo.noIndex) metaTags.push(`<meta name="robots" content="noindex, nofollow">`);
   const styleBlock = css ? `<style>${css}</style>` : "";
 
-  return `<!doctype html><html lang="${escapeHtml(website.locale)}"><head>${metaTags.join("")}<title>${escapeHtml(seoTitle)}</title>${styleBlock}</head><body>${renderPageMarkup(website, page.id)}</body></html>`;
+  return `<!doctype html><html lang="${escapeHtml(website.locale)}"><head>${metaTags.join("")}<title>${escapeHtml(seoTitle)}</title>${styleBlock}</head><body>${renderPageMarkup(website, page.id, { inlineBaseStyles: false })}</body></html>`;
 }
 
 export function renderWebsiteHtml(websiteInput: unknown): string {
