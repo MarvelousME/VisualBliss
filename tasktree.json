@@ -3,118 +3,839 @@
     "id": "VB-01",
     "title": "Next.js engineering workspace",
     "status": "partial",
-    "dependsOn": ["VB-03"],
-    "files": ["apps/web/app", "apps/web/lib"],
-    "tests": ["tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["production build", "authenticated GrapesJS edit/preview/save/export/WordPress publish journey"],
-    "open": ["complete visual engineering workspace, remaining libraries/motion workflows and accessibility coverage"]
+    "dependsOn": [
+      "VB-03"
+    ],
+    "files": [
+      "apps/web/app",
+      "apps/web/lib"
+    ],
+    "tests": [
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "production build",
+      "authenticated GrapesJS edit/preview/save/export/WordPress publish journey"
+    ],
+    "open": [
+      "complete visual engineering workspace, remaining libraries/motion workflows and accessibility coverage"
+    ]
   },
   {
     "id": "VB-02",
     "title": "Electron desktop app",
     "status": "partial",
-    "dependsOn": ["VB-03"],
-    "files": ["apps/desktop"],
-    "tests": ["npm run electron:build"],
-    "acceptanceEvidence": ["TypeScript compilation"],
-    "open": ["desktop feature parity"]
+    "dependsOn": [
+      "VB-03"
+    ],
+    "files": [
+      "apps/desktop"
+    ],
+    "tests": [
+      "npm run electron:build"
+    ],
+    "acceptanceEvidence": [
+      "TypeScript compilation"
+    ],
+    "open": [
+      "desktop feature parity"
+    ]
   },
   {
     "id": "VB-03",
     "title": "Canonical Website IR",
     "status": "implemented",
     "dependsOn": [],
-    "files": ["packages/shared/src/website-ir.ts", "packages/shared/src/ai-output.ts"],
-    "tests": ["tests/security-and-generation.test.ts"],
-    "acceptanceEvidence": ["runtime validation and structured conversion tests"]
+    "files": [
+      "packages/shared/src/website-ir.ts",
+      "packages/shared/src/ai-output.ts"
+    ],
+    "tests": [
+      "tests/security-and-generation.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "runtime validation and structured conversion tests"
+    ]
   },
   {
     "id": "VB-04",
     "title": "Editing engines and adapters",
     "status": "partial",
-    "dependsOn": ["VB-03"],
-    "files": ["packages/shared/src/editor-adapters.ts"],
-    "tests": ["tests/adapters-and-render.test.ts", "tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["GrapesJS runtime loads; supported-subset GrapesJS/Puck/Craft.js round trips and unsupported-node reporting pass"],
-    "open": ["Puck/Craft.js editing runtimes and broad engine conversion fidelity"]
+    "dependsOn": [
+      "VB-03"
+    ],
+    "files": [
+      "packages/shared/src/editor-adapters.ts"
+    ],
+    "tests": [
+      "tests/adapters-and-render.test.ts",
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "GrapesJS runtime loads; supported-subset GrapesJS/Puck/Craft.js round trips and unsupported-node reporting pass"
+    ],
+    "open": [
+      "Puck/Craft.js editing runtimes and broad engine conversion fidelity"
+    ]
   },
   {
     "id": "VB-05",
     "title": "AI providers and generation",
     "status": "implemented-live-unverified",
-    "dependsOn": ["VB-03", "VB-09"],
-    "files": ["apps/web/app/api/ai/generate/route.ts", "packages/shared/src/ai-output.ts"],
-    "tests": ["tests/security-and-generation.test.ts", "tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["schema validation passes; absent provider configuration fails explicitly"],
+    "dependsOn": [
+      "VB-03",
+      "VB-09"
+    ],
+    "files": [
+      "apps/web/app/api/ai/generate/route.ts",
+      "packages/shared/src/ai-output.ts"
+    ],
+    "tests": [
+      "tests/security-and-generation.test.ts",
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "schema validation passes; absent provider configuration fails explicitly"
+    ],
     "blocker": "Live provider credentials were not supplied"
   },
   {
     "id": "VB-06",
     "title": "Safe URL and ZIP import",
     "status": "partial",
-    "dependsOn": ["VB-03", "VB-09"],
-    "files": ["apps/web/lib/safe-crawl.ts", "apps/web/app/api/import/zip/route.ts", "packages/shared/src/html-import.ts"],
-    "tests": ["tests/security-and-generation.test.ts"],
-    "acceptanceEvidence": ["public IPv4 URL policy, HTML sanitization, size and structural budget tests"],
-    "open": ["adversarial ZIP corpus, IPv6/network egress controls and import fidelity"]
+    "dependsOn": [
+      "VB-03",
+      "VB-09"
+    ],
+    "files": [
+      "apps/web/lib/safe-crawl.ts",
+      "apps/web/app/api/import/zip/route.ts",
+      "packages/shared/src/html-import.ts"
+    ],
+    "tests": [
+      "tests/security-and-generation.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "public IPv4 URL policy, HTML sanitization, size and structural budget tests"
+    ],
+    "open": [
+      "adversarial ZIP corpus, IPv6/network egress controls and import fidelity"
+    ]
   },
   {
     "id": "VB-07",
     "title": "Tenant-scoped asset vault",
     "status": "backend-implemented",
-    "dependsOn": ["VB-09"],
-    "files": ["apps/web/app/api/assets", "prisma/schema.prisma"],
-    "tests": ["tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["upload/read, no-store policy and cross-tenant denial"]
+    "dependsOn": [
+      "VB-09"
+    ],
+    "files": [
+      "apps/web/app/api/assets",
+      "prisma/schema.prisma"
+    ],
+    "tests": [
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "upload/read, no-store policy and cross-tenant denial"
+    ]
   },
   {
     "id": "VB-08",
     "title": "Website exporters",
     "status": "partial",
-    "dependsOn": ["VB-03"],
-    "files": ["packages/shared/src/html-render.ts", "apps/web/app/api/exports/[format]/route.ts", "apps/web/app/api/projects/[projectId]/publish/route.ts"],
-    "tests": ["tests/adapters-and-render.test.ts", "tests/wordpress-publish-api.test.ts", "tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["safe HTML export and live idempotent WordPress draft publishing"],
-    "open": ["React/Next output execution and format fidelity matrix"]
+    "dependsOn": [
+      "VB-03"
+    ],
+    "files": [
+      "packages/shared/src/html-render.ts",
+      "apps/web/app/api/exports/[format]/route.ts",
+      "apps/web/app/api/projects/[projectId]/publish/route.ts"
+    ],
+    "tests": [
+      "tests/adapters-and-render.test.ts",
+      "tests/wordpress-publish-api.test.ts",
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "safe HTML export and live idempotent WordPress draft publishing"
+    ],
+    "open": [
+      "React/Next output execution and format fidelity matrix"
+    ]
   },
   {
     "id": "VB-09",
     "title": "Tenant identity and durable PostgreSQL APIs",
     "status": "implemented-for-current-api",
     "dependsOn": [],
-    "files": ["apps/web/lib/auth.ts", "apps/web/lib/project-service.ts", "packages/shared/src/sqlite-repository.node.ts", "prisma/"],
-    "tests": ["tests/auth-api.test.ts", "tests/repository.test.ts", "tests/e2e/studio.spec.ts"],
-    "acceptanceEvidence": ["tenant isolation, project revisions/rollback, migrations and seed"],
-    "open": ["SQLite runtime selection (adapter currently uses experimental Node 24 API) and role-matrix coverage"]
+    "files": [
+      "apps/web/lib/auth.ts",
+      "apps/web/lib/project-service.ts",
+      "packages/shared/src/sqlite-repository.node.ts",
+      "prisma/"
+    ],
+    "tests": [
+      "tests/auth-api.test.ts",
+      "tests/repository.test.ts",
+      "tests/e2e/studio.spec.ts"
+    ],
+    "acceptanceEvidence": [
+      "tenant isolation, project revisions/rollback, migrations and seed"
+    ],
+    "open": [
+      "SQLite runtime selection (adapter currently uses experimental Node 24 API) and role-matrix coverage"
+    ]
   },
   {
     "id": "VB-10",
     "title": "WordPress connector and theme",
     "status": "partial",
-    "dependsOn": ["VB-09", "VB-11"],
-    "files": ["wordpress/plugins/visualbliss-connector", "wordpress/themes/visualbliss"],
-    "tests": ["PHP 8.3 lint", "WP-CLI activation", "admin login", "uploads write check", "authenticated publish E2E"],
-    "acceptanceEvidence": ["install, activation, service-token tenant boundary, native operational screens and idempotent page publishing"],
-    "open": ["WordPress content/media import and remaining native workflows"]
+    "dependsOn": [
+      "VB-09",
+      "VB-11"
+    ],
+    "files": [
+      "wordpress/plugins/visualbliss-connector",
+      "wordpress/themes/visualbliss"
+    ],
+    "tests": [
+      "PHP 8.3 lint",
+      "WP-CLI activation",
+      "admin login",
+      "uploads write check",
+      "authenticated publish E2E"
+    ],
+    "acceptanceEvidence": [
+      "install, activation, service-token tenant boundary, native operational screens and idempotent page publishing"
+    ],
+    "open": [
+      "WordPress content/media import and remaining native workflows"
+    ]
   },
   {
     "id": "VB-11",
     "title": "Windows Docker install and operations",
     "status": "install-and-verify-pass-recovery-partial",
-    "dependsOn": ["VB-09", "VB-10"],
-    "files": ["docker-compose.yml", "scripts/windows"],
-    "tests": ["PowerShell parser", "INSTALL-VISUALBLISS.ps1", "VERIFY-VISUALBLISS.ps1"],
-    "acceptanceEvidence": ["latest idempotent install, local image reuse, five healthy services, HTTP checks and isolated PostgreSQL restore with data verification"],
-    "open": ["other-volume restore drills and clean-machine recovery"]
+    "dependsOn": [
+      "VB-09",
+      "VB-10"
+    ],
+    "files": [
+      "docker-compose.yml",
+      "scripts/windows"
+    ],
+    "tests": [
+      "PowerShell parser",
+      "INSTALL-VISUALBLISS.ps1",
+      "VERIFY-VISUALBLISS.ps1"
+    ],
+    "acceptanceEvidence": [
+      "latest idempotent install, local image reuse, five healthy services, HTTP checks and isolated PostgreSQL restore with data verification"
+    ],
+    "open": [
+      "other-volume restore drills and clean-machine recovery"
+    ]
   },
   {
     "id": "VB-12",
     "title": "Quality and release gates",
     "status": "selected-gates-pass",
-    "dependsOn": ["VB-01", "VB-02", "VB-03", "VB-04", "VB-05", "VB-06", "VB-07", "VB-08", "VB-09", "VB-10", "VB-11"],
-    "files": ["tests", "docs/VERIFICATION-EVIDENCE.md"],
-    "tests": ["npm run typecheck", "npm run lint", "npm test", "npm run build", "npm run electron:build", "npm run test:e2e", "npm audit"],
-    "acceptanceEvidence": ["source build/typecheck/lint, 23 unit tests, deployed-source GrapesJS/export/WordPress E2E and isolated restore pass"],
-    "open": ["independent security review, comprehensive accessibility/performance/visual regression, live integrations and full product acceptance"]
+    "dependsOn": [
+      "VB-01",
+      "VB-02",
+      "VB-03",
+      "VB-04",
+      "VB-05",
+      "VB-06",
+      "VB-07",
+      "VB-08",
+      "VB-09",
+      "VB-10",
+      "VB-11"
+    ],
+    "files": [
+      "tests",
+      "docs/VERIFICATION-EVIDENCE.md"
+    ],
+    "tests": [
+      "npm run typecheck",
+      "npm run lint",
+      "npm test",
+      "npm run build",
+      "npm run electron:build",
+      "npm run test:e2e",
+      "npm audit"
+    ],
+    "acceptanceEvidence": [
+      "source build/typecheck/lint, 23 unit tests, deployed-source GrapesJS/export/WordPress E2E and isolated restore pass"
+    ],
+    "open": [
+      "independent security review, comprehensive accessibility/performance/visual regression, live integrations and full product acceptance"
+    ]
+  },
+  {
+    "id": "VB-R01",
+    "title": "Canonical IR v2 and migrations",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [],
+    "files": [
+      "packages/shared/src/website-ir.ts",
+      "prisma/schema.prisma",
+      "packages/shared/src/editor-adapters.ts"
+    ],
+    "implementationContract": "Add versioned pages, stable IDs, responsive rules, motion, interactions, asset references and opaque passthrough. Migrate v1 without deleting original revisions.",
+    "acceptanceTests": "Migrate v1 fixtures; validate references and unique IDs; round-trip unknown nodes; rollback migration on copied database.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R02",
+    "title": "Isolated Playwright capture worker",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01"
+    ],
+    "files": [
+      "apps/web/lib/safe-crawl.ts",
+      "apps/web/app/api/import/url/route.ts",
+      "NEW apps/scraper-worker",
+      "docker-compose.yml"
+    ],
+    "implementationContract": "Queue capture jobs; enforce robots and authorization, connection-time public IP policy, isolated browser, bounded crawl and resource capture; persist snapshots, computed styles and progress.",
+    "acceptanceTests": "Capture authorized multi-page JS fixture at three widths; deny private IP redirects and rebinding; cancel job; enforce budgets.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R03",
+    "title": "Multi-framework ZIP import",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01"
+    ],
+    "files": [
+      "apps/web/app/api/import/zip/route.ts",
+      "packages/shared/src/html-import.ts",
+      "NEW packages/importers"
+    ],
+    "implementationContract": "Preserve archive safety; inventory all files, detect frameworks, resolve assets and routes; build only in isolated no-secret environment with explicit approval.",
+    "acceptanceTests": "Import static, React, Next and WordPress fixtures; reject traversal, symlinks and expansion bombs; report unsupported server behavior.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R04",
+    "title": "Design intelligence compiler",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01",
+      "VB-R02",
+      "VB-R03"
+    ],
+    "files": [
+      "packages/shared/src/html-import.ts",
+      "NEW packages/design-intelligence"
+    ],
+    "implementationContract": "Compile DOM, CSS AST, observed computed styles, tokens, reusable components and provenance into IR; distinguish observed and inferred behavior.",
+    "acceptanceTests": "Golden fixtures for cascade, nested media, pseudo-elements and tokens; compare screenshots and report unsupported features.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R05",
+    "title": "Multi-page website architecture",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01"
+    ],
+    "files": [
+      "apps/web/app/page.tsx",
+      "packages/shared/src/website-ir.ts",
+      "apps/web/lib/project-service.ts"
+    ],
+    "implementationContract": "Add page CRUD, route uniqueness, navigation, shared layouts, SEO and page selection; persist atomically.",
+    "acceptanceTests": "Create three pages; navigate preview; reload and rollback; reject duplicate routes and cross-tenant access.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R06",
+    "title": "Four live editing engines",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01",
+      "VB-R05"
+    ],
+    "files": [
+      "apps/web/app/GrapesEditor.tsx",
+      "packages/shared/src/editor-adapters.ts",
+      "NEW apps/web/components/editors"
+    ],
+    "implementationContract": "Mount Puck, Craft.js and freeform iframe alongside GrapesJS; common selection and patch contract; preserve opaque data and report losses before conversion.",
+    "acceptanceTests": "Edit same fixture in each engine; switch engines; preserve unsupported nodes, IDs and assets; undo/redo and reload.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R07",
+    "title": "Advanced visual inspector",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R06"
+    ],
+    "files": [
+      "apps/web/app/page.tsx",
+      "NEW apps/web/components/inspector"
+    ],
+    "implementationContract": "Implement layout, typography, spacing, colors, responsive overrides, accessibility and interactions using validated IR patches.",
+    "acceptanceTests": "Change each property; verify preview, persistence, keyboard operation and breakpoint isolation.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R08",
+    "title": "Functional motion studio",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R06",
+      "VB-R07"
+    ],
+    "files": [
+      "apps/web/app/page.tsx",
+      "NEW packages/motion",
+      "NEW apps/web/components/motion"
+    ],
+    "implementationContract": "Replace decorative timeline with keyframes, easing, triggers, playback, GSAP/ScrollTrigger and reduced-motion support.",
+    "acceptanceTests": "Scrub and replay timeline; save/reload; verify scroll triggers and reduced motion; export animation fixture.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R09",
+    "title": "Complete export compilers",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R04",
+      "VB-R05",
+      "VB-R06",
+      "VB-R07",
+      "VB-R08"
+    ],
+    "files": [
+      "apps/web/app/api/exports/[format]/route.ts",
+      "packages/shared/src/html-render.ts",
+      "NEW packages/exporters"
+    ],
+    "implementationContract": "Produce ZIPs with pages, assets, styles, scripts and manifests; native React components, Next routes, installable WordPress theme; report unsupported features.",
+    "acceptanceTests": "Unpack offline HTML; install/build React and Next; activate theme in clean WordPress; verify links, assets and visual parity.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R10",
+    "title": "Asset Vault",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R02",
+      "VB-R03",
+      "VB-R04"
+    ],
+    "files": [
+      "apps/web/app/api/assets/route.ts",
+      "prisma/schema.prisma",
+      "NEW apps/web/components/assets"
+    ],
+    "implementationContract": "Add project references, metadata, provenance, supported media validation, storage abstraction, search, deletion and selected/all ZIP export.",
+    "acceptanceTests": "Upload supported formats; verify signatures, deduplication, tenant isolation, dependency-aware deletion and offline export.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R11",
+    "title": "Adaptive creation wizard",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R02",
+      "VB-R03",
+      "VB-R04",
+      "VB-R05",
+      "VB-R06"
+    ],
+    "files": [
+      "apps/web/app/page.tsx",
+      "NEW apps/web/components/wizard"
+    ],
+    "implementationContract": "Implement resumable AI, URL, ZIP, manual and design branches; progress, errors, cancellation and project creation; design branch gated until R15.",
+    "acceptanceTests": "Complete each enabled branch; resume after reload; cancel safely; verify no fake success.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R12",
+    "title": "AI agent orchestration",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R01",
+      "VB-R11"
+    ],
+    "files": [
+      "apps/web/app/api/ai/generate/route.ts",
+      "NEW packages/agents"
+    ],
+    "implementationContract": "Add coordinator, specialist tasks, validated IR patches, approval, streaming progress, cost limits and revision history.",
+    "acceptanceTests": "Mock provider contract tests; reject invalid patches; cancel and resume; live provider acceptance with credentials.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R13",
+    "title": "Template and component libraries",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R04",
+      "VB-R06"
+    ],
+    "files": [
+      "apps/web/app/page.tsx",
+      "NEW packages/library"
+    ],
+    "implementationContract": "Persist searchable reusable templates, sections, variants and component definitions; insert with remapped IDs and dependencies.",
+    "acceptanceTests": "Create, save, search and insert reusable component across pages; verify assets and revisions.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R14",
+    "title": "Framework integration registry",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R08",
+      "VB-R09"
+    ],
+    "files": [
+      "NEW packages/integrations",
+      "apps/web/app/page.tsx"
+    ],
+    "implementationContract": "Register versioned adapters with capabilities, dependencies, compatibility checks, configuration and export hooks; no arbitrary script injection.",
+    "acceptanceTests": "Enable representative CSS, motion and 3D adapters; reject conflicts; build exported fixture for each supported adapter.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R15",
+    "title": "Figma and design import",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R04",
+      "VB-R10"
+    ],
+    "files": [
+      "NEW apps/web/app/api/integrations/figma",
+      "NEW packages/importers/figma"
+    ],
+    "implementationContract": "Implement scoped OAuth, secure token lifecycle, supported design-node mapping, asset import and loss report; wire wizard branch.",
+    "acceptanceTests": "Mock OAuth and design fixtures; revoke tokens; verify mapping; live acceptance requires authorized credentials.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R16",
+    "title": "Independent desktop runtime",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R02",
+      "VB-R03",
+      "VB-R04",
+      "VB-R05",
+      "VB-R06",
+      "VB-R07",
+      "VB-R08",
+      "VB-R09",
+      "VB-R10"
+    ],
+    "files": [
+      "apps/desktop/src/main.ts",
+      "apps/desktop/package.json",
+      "packages/shared/src/sqlite-repository.node.ts"
+    ],
+    "implementationContract": "Bundle local runtime, SQLite repository selection, local capture, secure IPC and secret storage; package Windows installer.",
+    "acceptanceTests": "Install on clean Windows VM without Docker; create/edit/export offline; restart and recover; verify IPC isolation.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R17",
+    "title": "Native WordPress administration",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R06",
+      "VB-R09"
+    ],
+    "files": [
+      "wordpress/plugins/visualbliss-connector/visualbliss-connector.php",
+      "wordpress/themes/visualbliss"
+    ],
+    "implementationContract": "Connect admin screens to real workflows with scoped authentication, capability checks and clear feature status.",
+    "acceptanceTests": "Exercise each admin screen with admin/editor roles; verify nonce checks and no dead controls.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R18",
+    "title": "WordPress bidirectional sync",
+    "status": "planned",
+    "priority": "P1",
+    "dependsOn": [
+      "VB-R10",
+      "VB-R17"
+    ],
+    "files": [
+      "apps/web/app/api/projects/[projectId]/publish/route.ts",
+      "wordpress/plugins/visualbliss-connector/visualbliss-connector.php"
+    ],
+    "implementationContract": "Import content/media, maintain remote IDs and revision mappings, preview diffs and resolve conflicts; idempotent sync.",
+    "acceptanceTests": "Import, edit, publish and reimport; verify media, conflicts, tenant boundaries and retries.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R19",
+    "title": "SaaS subscriptions and PayFast",
+    "status": "planned",
+    "priority": "P2",
+    "dependsOn": [],
+    "files": [
+      "prisma/schema.prisma",
+      "NEW apps/web/app/api/billing"
+    ],
+    "implementationContract": "Implement plans, entitlements, quotas, signed and validated payment notifications, idempotency and subscription lifecycle.",
+    "acceptanceTests": "Sandbox payment, duplicate callback, invalid signature, cancellation and quota enforcement; live credentials required.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R20",
+    "title": "POPIA operational workflows",
+    "status": "planned",
+    "priority": "P2",
+    "dependsOn": [
+      "VB-R10",
+      "VB-R19"
+    ],
+    "files": [
+      "prisma/schema.prisma",
+      "NEW apps/web/app/api/privacy"
+    ],
+    "implementationContract": "Implement authorized data access/export, correction, deletion, retention and audit policies; document legal retention exceptions.",
+    "acceptanceTests": "Exercise export and deletion across DB/storage; verify authorization, retention exceptions and audit evidence.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
+  },
+  {
+    "id": "VB-R21",
+    "title": "Security and production hardening",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [],
+    "files": [
+      "docker-compose.yml",
+      "apps/web/lib/auth.ts",
+      "apps/web/lib/safe-crawl.ts",
+      "scripts/windows",
+      "NEW deployment configuration"
+    ],
+    "implementationContract": "Continuous threat modeling, egress isolation, TLS, secrets, role matrix, quotas, audit and recovery; gate each new surface.",
+    "acceptanceTests": "Adversarial SSRF/ZIP tests; tenant isolation; secret scan; TLS deployment; restore all volumes; independent review.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence."
+  },
+  {
+    "id": "VB-R22",
+    "title": "Complete QA and release packaging",
+    "status": "planned",
+    "priority": "P0",
+    "dependsOn": [
+      "VB-R01",
+      "VB-R02",
+      "VB-R03",
+      "VB-R04",
+      "VB-R05",
+      "VB-R06",
+      "VB-R07",
+      "VB-R08",
+      "VB-R09",
+      "VB-R10",
+      "VB-R11",
+      "VB-R12",
+      "VB-R13",
+      "VB-R14",
+      "VB-R15",
+      "VB-R16",
+      "VB-R17",
+      "VB-R18",
+      "VB-R19",
+      "VB-R20",
+      "VB-R21"
+    ],
+    "files": [
+      "tests/",
+      "scripts/windows/",
+      "docs/VERIFICATION-EVIDENCE.md",
+      "tasktree.json",
+      "NEW CI workflow"
+    ],
+    "implementationContract": "Automate build, lint, typecheck, unit, integration, E2E, accessibility, visual regression, performance and clean-machine installation; publish checksummed artifacts.",
+    "acceptanceTests": "All mandatory tests pass at exact commit; no open critical defects; actual CI logs, artifacts, restore evidence and acceptance signoff.",
+    "evidenceRequired": [
+      "Exact commit SHA",
+      "Actual test output",
+      "Changed file list",
+      "Known limitations"
+    ],
+    "completionRule": "All acceptance tests pass; no fabricated evidence.",
+    "continuousGate": "VB-R21"
   }
 ]
