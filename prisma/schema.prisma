@@ -45,6 +45,7 @@ model Project {
   revisions       Revision[]
   migrationLogs   ProjectMigrationLog[]
   assetLinks      ProjectAssetLink[]
+  wpSyncMappings  WordPressSyncMapping[]
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
@@ -181,4 +182,22 @@ model IntegrationToken {
 
   @@unique([tenantId, provider])
   @@index([tenantId, provider])
+}
+
+model WordPressSyncMapping {
+  id                String   @id @default(cuid())
+  tenantId          String
+  projectId         String
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pageId            String
+  remotePostId      Int
+  remoteModifiedGmt String   @default("")
+  remoteContentHash String
+  localRevisionId   String?
+  mediaMap          Json     @default("{}")
+  lastSyncedAt      DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, projectId, pageId])
+  @@index([tenantId, remotePostId])
 }

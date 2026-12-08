@@ -868,7 +868,7 @@
   {
     "id": "VB-R18",
     "title": "WordPress bidirectional sync",
-    "status": "planned",
+    "status": "implemented",
     "priority": "P1",
     "dependsOn": [
       "VB-R10",
@@ -887,7 +887,17 @@
       "Known limitations"
     ],
     "completionRule": "All acceptance tests pass; no fabricated evidence.",
-    "continuousGate": "VB-R21"
+    "continuousGate": "VB-R21",
+    "tests": [
+      "tests/wordpress-bidirectional-sync.test.ts",
+      "tests/wordpress-publish-api.test.ts"
+    ],
+    "acceptanceEvidence": [
+      "Added WordPressSyncMapping Prisma model + additive migration & rollback SQL tracking remotePostId, contentHash, modifiedGmt and mediaMap",
+      "Implemented apps/web/lib/wordpress-sync.ts (idempotent content/media merge, diff preview, conflict detection) and /api/projects/[projectId]/sync/wordpress GET/POST route",
+      "Verified import, edit, diff preview, HTTP 409 conflict detection, keep-local resolution, idempotent reimport and tenant boundary 404 isolation",
+      "npm run db:generate, typecheck, lint, 5/5 WordPress sync & publish tests pass"
+    ]
   },
   {
     "id": "VB-R19",
