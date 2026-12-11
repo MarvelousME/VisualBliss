@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { applyIRPatch, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
 import AdminConsoleModal from "../components/admin/AdminConsoleModal";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
@@ -12,6 +12,9 @@ import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
 import LibraryDrawer from "../components/library/LibraryDrawer";
 import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
+import FullPagePreviewModal from "../components/preview/FullPagePreviewModal";
+import StudioTourOverlay from "../components/tour/StudioTourOverlay";
+import { INITIAL_TOUR_STEPS, TOUR_STORAGE_KEY, type GuideStep } from "../components/tour/feature-guide";
 import type { BrandConfig, ResolvedTenantSettings } from "../lib/tenant-settings";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
@@ -41,6 +44,10 @@ export default function StudioPage() {
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [fullPageOpen, setFullPageOpen] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const [tourSteps, setTourSteps] = useState<GuideStep[] | null>(null);
+  const [tourTitle, setTourTitle] = useState("VisualBliss Studio Guided Tour");
   const [currentUser, setCurrentUser] = useState<{ id: string; email: string; displayName: string | null; role: string } | null>(null);
   const [brandConfig, setBrandConfig] = useState<BrandConfig | null>(null);
   const [enabledEditors, setEnabledEditors] = useState<StudioEditorMode[]>(["preview", "freeform", "grapesjs", "puck", "craftjs"]);
@@ -88,11 +95,28 @@ export default function StudioPage() {
           const figmaStatus = await figmaRes.json().catch(() => null);
           setFigmaConnected(Boolean(figmaStatus?.connected));
         }
+        // Automatically launch the interactive onboarding tour on initial open (can be cancelled anytime)
+        if (typeof window !== "undefined" && !window.localStorage.getItem(TOUR_STORAGE_KEY)) {
+          setTourTitle("VisualBliss Studio Guided Tour");
+          setTourSteps(INITIAL_TOUR_STEPS);
+        }
       } catch {
         setNotice("Unable to validate your session");
       }
     })();
   }, []);
+
+  const ensurePanelVisible = useCallback((panel: "left" | "right") => {
+    if (panel === "left") setLeftOpen(true);
+    if (panel === "right") setRightOpen(true);
+  }, []);
+
+  function dismissTour() {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    }
+    setTourSteps(null);
+  }
 
   function handleAdminSettingsApplied(resolved: ResolvedTenantSettings) {
     setBrandConfig(resolved.brandConfig);
@@ -328,35 +352,49 @@ export default function StudioPage() {
           <strong>{brandConfig?.platformName || "VISUALBLISS"}</strong>
         </div>
         <nav aria-label="Primary navigation">
-          <button className="nav-row" onClick={newProject}><span>New project</span><small>+</small></button>
-          <button className="nav-row" onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}><span>Creation Wizard</span><small>✦</small></button>
+          <div className="sidebar-cta-group" data-tour="new-project">
+            <button className="nav-row primary-cta" onClick={newProject}><span>+ New project</span><small>Wizard</small></button>
+            <button className="nav-row" onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}><span>Resume Wizard</span><small>✦</small></button>
+          </div>
+
           <p className="sidebar-label">PROJECTS</p>
-          <div className="project-list">
+          <div className="project-list" data-tour="projects">
             {projects.map((project) => (
               <button className={`nav-row ${project.id === savedProjectId ? "active" : ""}`} key={project.id} onClick={() => void openProject(project.id)} disabled={busy}>
                 <span>{project.name}</span>
               </button>
             ))}
           </div>
-          <PageManager
-            website={website}
-            onChange={(next, msg) => {
-              setHistory((items) => [...items, structuredClone(website)]);
-              setFuture([]);
-              setWebsite(next);
-              const nextActive = getActivePage(next);
-              setSelected(nextActive.root.children[0]?.children[0]?.id ?? nextActive.root.children[0]?.id ?? nextActive.root.id);
-              if (msg) setNotice(msg);
-            }}
-          />
-          <button className="nav-row" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
-          <button className="nav-row" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
-          <button className="nav-row" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
-          <button className="nav-row" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
+
+          <div data-tour="pages">
+            <PageManager
+              website={website}
+              onChange={(next, msg) => {
+                setHistory((items) => [...items, structuredClone(website)]);
+                setFuture([]);
+                setWebsite(next);
+                const nextActive = getActivePage(next);
+                setSelected(nextActive.root.children[0]?.children[0]?.id ?? nextActive.root.children[0]?.id ?? nextActive.root.id);
+                if (msg) setNotice(msg);
+              }}
+            />
+          </div>
+
+          <p className="sidebar-label">LIBRARY &amp; VAULT</p>
+          <div data-tour="libraries">
+            <button className="nav-row" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
+            <button className="nav-row" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
+            <button className="nav-row" data-tour="assets" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
+            <button className="nav-row" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
+          </div>
+
           {currentUser?.role === "ADMIN" && (
-            <button className="nav-row admin-nav-trigger" onClick={() => setAdminOpen(true)}>
-              <span>Admin & Settings</span><small>⚙</small>
-            </button>
+            <>
+              <p className="sidebar-label">SAAS ADMINISTRATION</p>
+              <button className="nav-row admin-nav-trigger" data-tour="admin-console" onClick={() => setAdminOpen(true)}>
+                <span>Admin &amp; Settings</span><small>⚙</small>
+              </button>
+            </>
           )}
         </nav>
         <div className="toolbox">
@@ -367,22 +405,45 @@ export default function StudioPage() {
 
       <section className="workspace">
         <header className="topbar">
-          <button className="icon-button" aria-label="Toggle navigation" onClick={() => setLeftOpen((value) => !value)}>☰</button>
-          <div className="project-name"><span className="status-dot" />{website.title} <small>{savedProjectId ? "/ Saved project" : "/ Unsaved project"}</small></div>
+          <div className="topbar-left">
+            <button className="icon-button" aria-label="Toggle navigation" title="Toggle sidebar" onClick={() => setLeftOpen((value) => !value)}>☰</button>
+            <div className="project-name"><span className="status-dot" />{website.title} <small>{savedProjectId ? "/ Saved project" : "/ Unsaved project"}</small></div>
+          </div>
+
+          <div className="topbar-center">
+            <div className="action-pill-group" data-tour="viewport-controls" role="group" aria-label="Viewport breakpoints">
+              {(["desktop", "tablet", "mobile"] as const).map((size) => (
+                <button key={size} className={preview === size ? "active" : ""} onClick={() => setPreview(size)} aria-label={`${size} preview`} title={`${size} viewport`}>
+                  {size[0].toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="top-actions">
-            <button className="icon-button" aria-label="Undo" onClick={undo}>↶</button>
-            <button className="icon-button" aria-label="Redo" onClick={redo}>↷</button>
-            {(["desktop", "tablet", "mobile"] as const).map((size) => (
-              <button key={size} className={preview === size ? "active" : ""} onClick={() => setPreview(size)} aria-label={`${size} preview`}>{size[0].toUpperCase()}</button>
-            ))}
-            <button className="icon-button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">◐</button>
-            <button className="icon-button" aria-label="Sign out" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.replace("/login"); }}>↪</button>
-            <button onClick={exportHtml} disabled={busy}>Export HTML</button>
-            <button onClick={() => void saveProject()} disabled={busy}>Save</button>
-            <select aria-label="WordPress publishing status" value={publishStatus} onChange={(event) => setPublishStatus(event.target.value as "draft" | "publish")}>
-              <option value="draft">Draft</option><option value="publish">Publish now</option>
-            </select>
-            <button className="publish" onClick={() => void publishProject()} disabled={busy}>Publish to WordPress</button>
+            <div className="action-pill-group" data-tour="undo-redo">
+              <button className="icon-button" aria-label="Undo" title="Undo" onClick={undo}>↶</button>
+              <button className="icon-button" aria-label="Redo" title="Redo" onClick={redo}>↷</button>
+            </div>
+            <button
+              type="button"
+              className="topbar-pill-btn guide-btn"
+              onClick={() => setFinderOpen(true)}
+              title="Launch Guided Tour or ask where any feature is"
+            >
+              ? Tour &amp; Find
+            </button>
+            <button className="icon-button" data-tour="theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme" title="Toggle Dark/Light theme">◐</button>
+            <div className="action-pill-group" data-tour="publish-actions">
+              <button onClick={exportHtml} disabled={busy}>Export HTML</button>
+              <button onClick={() => void saveProject()} disabled={busy}>Save</button>
+              <select aria-label="WordPress publishing status" value={publishStatus} onChange={(event) => setPublishStatus(event.target.value as "draft" | "publish")}>
+                <option value="draft">Draft</option><option value="publish">Publish now</option>
+              </select>
+              <button className="publish" onClick={() => void publishProject()} disabled={busy}>Publish to WordPress</button>
+            </div>
+            <button className="icon-button" aria-label="Toggle inspector" title="Toggle Inspector panel" onClick={() => setRightOpen((value) => !value)}>◫</button>
+            <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.replace("/login"); }}>↪</button>
           </div>
         </header>
 
@@ -390,6 +451,7 @@ export default function StudioPage() {
           mode={editorMode}
           onModeChange={setEditorMode}
           enabledEditors={enabledEditors}
+          onOpenFullPage={() => setFullPageOpen(true)}
           website={website}
           savedProjectId={savedProjectId}
           workspaceEpoch={workspaceEpoch}
@@ -405,20 +467,22 @@ export default function StudioPage() {
           onActions={setEngineActions}
         />
 
-        <div className="prompt-bar">
+        <div className="prompt-bar" data-tour="prompt-bar">
           <span>✦</span>
           <input value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe a section, page or entire website..." onKeyDown={(event) => event.key === "Enter" && void generate()} />
           <button onClick={() => void generate()} disabled={busy}>Generate</button>
         </div>
 
-        <MotionStudio
-          website={website}
-          selectedNodeId={selected}
-          onPatch={applyPatch}
-        />
+        <div data-tour="motion-studio">
+          <MotionStudio
+            website={website}
+            selectedNodeId={selected}
+            onPatch={applyPatch}
+          />
+        </div>
       </section>
 
-      <aside className={`right-panel ${rightOpen ? "" : "closed"}`}>
+      <aside className={`right-panel ${rightOpen ? "" : "closed"}`} data-tour="inspector">
         <VisualInspector
           website={website}
           selectedNodeId={selected}
@@ -499,6 +563,28 @@ export default function StudioPage() {
           }}
         />
       )}
+
+      {fullPageOpen && (
+        <FullPagePreviewModal
+          website={website}
+          onClose={() => setFullPageOpen(false)}
+        />
+      )}
+
+      <StudioTourOverlay
+        activeSteps={tourSteps}
+        tourTitle={tourTitle}
+        isAdmin={currentUser?.role === "ADMIN"}
+        finderOpen={finderOpen}
+        onCloseFinder={() => setFinderOpen(false)}
+        onLaunchSteps={(steps, title) => {
+          setTourTitle(title);
+          setTourSteps(steps);
+        }}
+        onCancelTour={dismissTour}
+        onFinishTour={dismissTour}
+        onEnsurePanel={ensurePanelVisible}
+      />
 
       {adminOpen && currentUser?.role === "ADMIN" && (
         <AdminConsoleModal

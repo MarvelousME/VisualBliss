@@ -56,6 +56,7 @@ interface EditorWorkspaceProps {
   mode: StudioEditorMode;
   onModeChange(mode: StudioEditorMode): void;
   enabledEditors?: StudioEditorMode[];
+  onOpenFullPage?: () => void;
   website: WebsiteIR;
   savedProjectId: string | null;
   workspaceEpoch?: number;
@@ -71,6 +72,7 @@ export default function EditorWorkspace({
   mode,
   onModeChange,
   enabledEditors,
+  onOpenFullPage,
   website,
   savedProjectId,
   workspaceEpoch = 0,
@@ -111,27 +113,40 @@ export default function EditorWorkspace({
 
   return (
     <div className="editor-workspace-root">
-      <div className="engine-switcher-bar" role="tablist" aria-label="Editing engines">
-        {(
-          [
-            ["preview", "Preview"],
-            ["freeform", "Freeform"],
-            ["grapesjs", "GrapesJS"],
-            ["puck", "Puck"],
-            ["craftjs", "Craft.js"]
-          ] as Array<[StudioEditorMode, string]>
-        ).filter(([engineKey]) => !enabledEditors || enabledEditors.includes(engineKey)).map(([engineKey, label]) => (
+      <div className="engine-switcher-bar" data-tour="engine-switcher" role="tablist" aria-label="Editing engines">
+        <div className="engine-tabs-group">
+          {(
+            [
+              ["preview", "Preview"],
+              ["freeform", "Freeform"],
+              ["grapesjs", "GrapesJS"],
+              ["puck", "Puck"],
+              ["craftjs", "Craft.js"]
+            ] as Array<[StudioEditorMode, string]>
+          ).filter(([engineKey]) => !enabledEditors || enabledEditors.includes(engineKey)).map(([engineKey, label]) => (
+            <button
+              key={engineKey}
+              type="button"
+              role="tab"
+              aria-selected={mode === engineKey}
+              className={mode === engineKey ? "active" : ""}
+              onClick={() => requestModeSwitch(engineKey)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {onOpenFullPage && (
           <button
-            key={engineKey}
             type="button"
-            role="tab"
-            aria-selected={mode === engineKey}
-            className={mode === engineKey ? "active" : ""}
-            onClick={() => requestModeSwitch(engineKey)}
+            className="engine-fullpage-btn"
+            data-tour="full-page"
+            onClick={onOpenFullPage}
+            title="Expand full-page live preview"
           >
-            {label}
+            ⛶ Full Page
           </button>
-        ))}
+        )}
       </div>
 
       {pendingSwitch && (
