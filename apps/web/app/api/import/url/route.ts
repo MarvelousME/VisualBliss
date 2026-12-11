@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { htmlToWebsite } from "@visualbliss/shared";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
-import { createProject } from "../../../../lib/project-service";
 import { fetchPublicUrl, isAllowedByRobots, validateSourceUrl } from "../../../../lib/safe-crawl";
+import { importWebsiteFromUrl } from "../../../../lib/url-import-pipeline";
 
 function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -143,7 +142,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Fast bounded HTTP single-page import mode
+  // Deep HTTP URL import: copies HTML, external/inline CSS, external/inline JS, images, fonts, media, icons & Design System
   try {
     const response = await fetchPublicUrl(url, budget.maxBytesPerPage, 5, async (target) => {
       if (!await isAllowedByRobots(target)) throw new Error("The requested page is disallowed by robots.txt");
@@ -155,9 +154,20 @@ export async function POST(request: NextRequest) {
     if (!contentType.includes("text/html") && !contentType.startsWith("text/plain")) {
       return NextResponse.json({ error: "Only HTML pages can be imported from a URL" }, { status: 415 });
     }
-    const website = htmlToWebsite(response.body.toString("utf8"), "import", response.url.hostname);
-    const saved = await createProject(principal, website, website.title);
-    return NextResponse.json({ id: saved.project.id, website: saved.website, sourceUrl: response.url.toString() }, { status: 201 });
+    const imported = await importWebsiteFromUrl(principal, {
+      pageUrl: response.url,
+      html: response.body.toString("utf8"),
+      fallbackTitle: response.url.hostname
+    });
+    return NextResponse.json(
+      {
+        id: imported.projectId,
+        website: imported.website,
+        sourceUrl: response.url.toString(),
+        summary: imported.summary
+      },
+      { status: 201 }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Source website import failed";
     console.warn("Website import was rejected", message);

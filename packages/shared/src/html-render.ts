@@ -68,12 +68,47 @@ function toKebabCase(property: string): string {
   return property.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
 }
 
+function hasOnlySafeLocalCssUrls(value: string): boolean {
+  const urlMatches = [...value.matchAll(/\burl\(\s*(['"]?)([^'")]+)\1\s*\)/gi)];
+  if (urlMatches.length === 0) return true;
+  return urlMatches.every((m) => {
+    const raw = (m[2] ?? "").trim();
+    if (!raw || /^(?:javascript|vbscript|file|http:|https:|\/\/)/i.test(raw)) return false;
+    return raw.startsWith("/api/assets/") || raw.startsWith("assets/") || raw.startsWith("./assets/") || raw.startsWith("../assets/");
+  });
+}
+
 function isSafeCssDecl(property: string, value: string): boolean {
   return /^(?:--[a-zA-Z0-9_-]+|[a-zA-Z][a-zA-Z0-9-]*)$/.test(property)
-    && value.length <= 500
+    && value.length <= 1000
     && !/[\u0000-\u001f]/.test(value)
-    && !/\b(?:url|expression|behavior|import)\s*\(/i.test(value)
-    && !/javascript:/i.test(value);
+    && !/\b(?:expression|behavior|import)\s*\(/i.test(value)
+    && !/javascript:/i.test(value)
+    && hasOnlySafeLocalCssUrls(value);
+}
+
+export function sanitizeImportedCss(css: string): string {
+  if (!css) return "";
+  return css
+    .replace(/<\/style/gi, "")
+    .replace(/@import\s+[^;]+;?/gi, "")
+    .replace(/\b(?:expression|behavior)\s*\([^)]*\)/gi, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/\burl\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (_full, quote: string, target: string) => {
+      const clean = target.trim();
+      if (
+        clean.startsWith("/api/assets/")
+        || clean.startsWith("assets/")
+        || clean.startsWith("./assets/")
+        || clean.startsWith("../assets/")
+        || /^data:(?:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)|font\/(?:woff2?|ttf|otf));base64,[a-zA-Z0-9+/=]+$/i.test(clean)
+      ) {
+        const q = quote || "\"";
+        return `url(${q}${clean}${q})`;
+      }
+      return "none";
+    })
+    .slice(0, 1_500_000);
 }
 
 function styleMapToCss(map: Record<string, string> | undefined): string {
@@ -90,6 +125,12 @@ function sanitizeCssSelectorId(id: string): string {
 
 function renderStylesheet(website: WebsiteIR, page: WebsitePage): string {
   const rules: string[] = [];
+
+  // Sanitized imported stylesheets (@font-face, design system vars, layout utilities, local vault asset URLs)
+  if (website.customCss) {
+    const safeCustom = sanitizeImportedCss(website.customCss);
+    if (safeCustom) rules.push(safeCustom);
+  }
 
   // Design tokens -> CSS custom properties
   if (website.tokens.length > 0) {
@@ -191,6 +232,13 @@ function renderNode(node: WebsiteNode, website: WebsiteIR, inlineBaseStyles: boo
 
   const tag = resolveTag(node);
   const attributes: string[] = [`data-vb-id="${escapeHtml(sanitizeCssSelectorId(node.id))}"`];
+  if (typeof node.props.className === "string" && node.props.className.trim()) {
+    const safeClasses = node.props.className
+      .split(/\s+/)
+      .filter((cls) => /^[a-zA-Z0-9_:-]{1,80}$/.test(cls))
+      .join(" ");
+    if (safeClasses) attributes.push(`class="${escapeHtml(safeClasses)}"`);
+  }
   if (inlineBaseStyles) {
     const styles = styleMapToCss(node.styles.base);
     if (styles) attributes.push(`style="${escapeHtml(styles)}"`);

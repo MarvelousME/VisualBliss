@@ -135,7 +135,55 @@ export default function CreationWizard({
       if (state.branch === "url") {
         if (!state.sourceUrl.trim()) throw new Error("Enter a public HTTP(S) URL");
         if (!state.urlAuthorized) throw new Error("Confirm you are authorized to capture this website");
-        update({ progressMessage: "Validating URL, robots.txt and public IP policy..." });
+        update({ progressMessage: "Capturing full page, CSS, inline styles, JS, media, fonts & design system..." });
+
+        // Prefer full Playwright capture worker when available; fall back seamlessly to deep HTTP+Asset+Design-System import
+        const pwRes = await fetch("/api/import/url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ url: state.sourceUrl.trim(), authorized: true, mode: "playwright", budget: { maxPages: 1 } })
+        });
+        const pwData = await pwRes.json().catch(() => null);
+
+        if (pwRes.ok && pwData?.jobId) {
+          const jobId = String(pwData.jobId);
+          update({ urlJobId: jobId, progressMessage: "Browser capture running: extracting DOM, computed styles, CSS, JS & all assets..." });
+          for (let attempt = 0; attempt < 90; attempt += 1) {
+            if (controller.signal.aborted) throw Object.assign(new Error("Cancelled"), { name: "AbortError" });
+            await new Promise((r) => setTimeout(r, 1000));
+            const pollRes = await fetch(`/api/import/url/${jobId}`, { signal: controller.signal });
+            const pollData = await pollRes.json().catch(() => null);
+            const jobStatus = pollData?.job?.status as string | undefined;
+            const jobProgressMsg = pollData?.job?.progress?.message as string | undefined;
+            if (jobProgressMsg) update({ progressMessage: jobProgressMsg });
+
+            if (jobStatus === "completed" && pollData?.job?.projectId) {
+              let site = pollData.website as WebsiteIR | undefined;
+              if (!site) {
+                const projRes = await fetch(`/api/projects/${pollData.job.projectId}`, { signal: controller.signal });
+                const projData = await projRes.json().catch(() => null);
+                site = projData?.project?.ir as WebsiteIR | undefined;
+              }
+              if (site) {
+                const summary = pollData.summary as { totalAssetsCopied?: number; designTokensCount?: number } | undefined;
+                const detail = summary
+                  ? ` (${summary.totalAssetsCopied ?? site.assets.length} assets, ${summary.designTokensCount ?? site.tokens.length} design tokens)`
+                  : ` (${site.assets.length} assets, ${site.tokens.length} design tokens)`;
+                clearDraft();
+                onProjectCreated(pollData.job.projectId, site, `Imported ${state.sourceUrl}${detail}`);
+                return;
+              }
+            }
+            if (jobStatus === "failed" || jobStatus === "cancelled") {
+              // Fall back to deep HTTP import if headless capture failed (e.g., Chromium/worker error)
+              break;
+            }
+          }
+        }
+
+        // Deep HTTP URL import (fetches HTML, all external/inline CSS, JS, images, fonts, SVGs, media & compiles Design System)
+        update({ progressMessage: "Downloading HTML, CSS, inline styles, JS, fonts, images & compiling Design System..." });
         const res = await fetch("/api/import/url", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -144,12 +192,12 @@ export default function CreationWizard({
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "URL import failed");
-        if (data.jobId) {
-          update({ urlJobId: data.jobId, progressMessage: `Capture job ${data.jobId} queued...` });
-          return;
-        }
+        const summary = data.summary as { totalAssetsCopied?: number; designTokensCount?: number } | undefined;
+        const detail = summary
+          ? ` (${summary.totalAssetsCopied ?? 0} assets copied, ${summary.designTokensCount ?? 0} design tokens)`
+          : "";
         clearDraft();
-        onProjectCreated(data.id, data.website, `Imported ${state.sourceUrl}`);
+        onProjectCreated(data.id, data.website, `Imported ${state.sourceUrl}${detail}`);
         return;
       }
 

@@ -26,15 +26,18 @@ type HtmlElement = DefaultTreeAdapterTypes.Element;
 const EXCLUDED_TAGS = new Set(["script", "style", "iframe", "object", "embed", "noscript", "template", "head", "meta", "link", "title", "base"]);
 
 const SAFE_CSS_PROPERTIES = new Set([
-  "display", "position", "flex-direction", "justify-content", "align-items", "flex-wrap", "flex",
-  "grid-template-columns", "grid-template-rows", "gap", "row-gap", "column-gap", "place-items",
+  "display", "position", "top", "right", "bottom", "left", "inset",
+  "flex-direction", "justify-content", "align-items", "align-self", "justify-self",
+  "flex-wrap", "flex", "flex-grow", "flex-shrink", "flex-basis", "order",
+  "grid-template-columns", "grid-template-rows", "grid-column", "grid-row", "gap", "row-gap", "column-gap", "place-items",
   "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
   "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
-  "color", "background", "background-color", "opacity",
-  "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-decoration", "text-transform",
-  "width", "min-width", "max-width", "height", "min-height", "max-height",
-  "border", "border-width", "border-style", "border-color", "border-radius", "box-shadow",
-  "z-index", "overflow", "content"
+  "color", "background", "background-color", "background-image", "background-size", "background-position", "background-repeat", "background-clip", "opacity",
+  "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-decoration", "text-transform", "text-shadow", "white-space", "word-break",
+  "width", "min-width", "max-width", "height", "min-height", "max-height", "aspect-ratio", "box-sizing",
+  "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-style", "border-color", "border-radius", "outline", "box-shadow",
+  "object-fit", "object-position", "transform", "transition", "filter", "backdrop-filter",
+  "z-index", "overflow", "overflow-x", "overflow-y", "cursor", "list-style", "fill", "stroke", "content"
 ]);
 
 export interface ObservedViewportStyle {
@@ -413,12 +416,17 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
                             : "container";
 
     const props: Record<string, unknown> = {};
+    if (classes.length > 0) props.className = classes.join(" ").slice(0, 400);
     const leafText = ["heading", "text", "button", "link"].includes(type);
     const text = leafText ? fullTextContent(node).slice(0, 2000) : directTextContent(node).slice(0, 500);
     if (text) props.text = text;
     if (type === "link" && attrs.href) props.href = safeUrl(attrs.href, true) ?? "#";
-    if (type === "image" && attrs.src) props.src = safeUrl(attrs.src, true) ?? "";
+    if (type === "image") {
+      const rawImgSrc = attrs.src || attrs["data-src"] || attrs["data-lazy-src"];
+      if (rawImgSrc) props.src = safeUrl(rawImgSrc, true) ?? "";
+    }
     if (type === "image" && attrs.alt) props.alt = attrs.alt.slice(0, 300);
+    if (type === "video" && attrs.src) props.src = safeUrl(attrs.src, true) ?? "";
     if (attrs.placeholder) props.placeholder = attrs.placeholder.slice(0, 120);
     if (attrs.type && type === "input") props.type = attrs.type.slice(0, 40);
 

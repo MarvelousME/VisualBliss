@@ -225,7 +225,7 @@ export default function EditorWorkspace({
             <iframe
               className="site-preview-iframe"
               title={`${website.title} responsive preview`}
-              sandbox=""
+              sandbox="allow-same-origin"
               srcDoc={renderPageHtml(website, website.activePageId)}
             />
           </div>

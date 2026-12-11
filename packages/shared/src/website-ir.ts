@@ -228,7 +228,7 @@ export const WebsiteNodeSchema: z.ZodType<WebsiteNode> = z.lazy(() =>
 export const AssetReferenceSchema = z.object({
   id: z.string().min(1),
   vaultAssetId: z.string().min(1).optional(),
-  kind: z.enum(["image", "video", "font", "svg", "audio", "document", "other"]),
+  kind: z.enum(["image", "video", "font", "svg", "audio", "document", "stylesheet", "script", "other"]),
   mimeType: z.string().min(1),
   filename: z.string().max(260).optional(),
   originalUrl: z.string().max(2048).optional(),
@@ -428,6 +428,7 @@ export const WebsiteIRV2Schema = z.object({
   motion: MotionSystemSchema.default({ reducedMotionPolicy: "respect", timelines: [] }),
   components: z.array(ComponentDefinitionSchema).default([]),
   integrations: z.array(EnabledIntegrationSchema).default([]),
+  customCss: z.string().max(1_500_000).optional(),
   provenance: ProvenanceMetadataSchema.optional(),
   root: WebsiteNodeSchema,
   revisions: z.array(RevisionSummarySchema).default([])

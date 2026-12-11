@@ -14,13 +14,15 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
   try {
     const bytes = await getAssetStorage().get(asset.storageKey);
+    const activeMime = /^(?:image\/svg\+xml|text\/html|application\/(?:x-)?javascript|text\/javascript)/i.test(asset.mimeType);
     return new NextResponse(new Uint8Array(bytes), {
       headers: {
         "content-type": asset.mimeType,
         "content-length": String(bytes.length),
         "content-disposition": "inline",
         "x-content-type-options": "nosniff",
-        "cache-control": "private, no-store"
+        "cache-control": "private, no-store",
+        ...(activeMime ? { "content-security-policy": "sandbox; default-src 'none'" } : {})
       }
     });
   } catch {

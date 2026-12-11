@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { htmlToWebsite } from "@visualbliss/shared";
+import type { ObservedViewportStyle } from "@visualbliss/design-intelligence";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../../lib/auth";
 import { prisma } from "../../../../../lib/prisma";
-import { createProject } from "../../../../../lib/project-service";
+import { importWebsiteFromUrl } from "../../../../../lib/url-import-pipeline";
 
 type RouteContext = { params: Promise<{ jobId: string }> };
 
@@ -37,17 +37,40 @@ export async function GET(request: NextRequest, context: RouteContext) {
           job?: {
             status: string;
             progress: Record<string, unknown>;
-            result?: { pages?: Array<{ html: string; title: string; pathname: string }> };
+            result?: {
+              pages?: Array<{
+                url?: string;
+                html: string;
+                title: string;
+                pathname: string;
+                stylesheets?: string[];
+                viewports?: Partial<Record<"desktop" | "tablet" | "mobile", { computedStyles?: ObservedViewportStyle[] }>>;
+              }>;
+            };
             error?: string;
           };
         };
         if (data.job) {
           let projectId = job.projectId;
+          let importedWebsite: unknown = undefined;
+          let importSummary: unknown = undefined;
           if (data.job.status === "completed" && !projectId && data.job.result?.pages?.[0]) {
             const firstPage = data.job.result.pages[0];
-            const website = htmlToWebsite(firstPage.html, "import", firstPage.title);
-            const saved = await createProject(principal, website, website.title);
-            projectId = saved.project.id;
+            const pageUrl = new URL(firstPage.url ?? job.url);
+            const imported = await importWebsiteFromUrl(principal, {
+              pageUrl,
+              html: firstPage.html,
+              extraStylesheets: firstPage.stylesheets ?? [],
+              observedViewports: {
+                desktop: firstPage.viewports?.desktop?.computedStyles,
+                tablet: firstPage.viewports?.tablet?.computedStyles,
+                mobile: firstPage.viewports?.mobile?.computedStyles
+              },
+              fallbackTitle: firstPage.title || pageUrl.hostname
+            });
+            projectId = imported.projectId;
+            importedWebsite = imported.website;
+            importSummary = imported.summary;
           }
           const updated = await prisma.captureJob.update({
             where: { id: jobId },
@@ -59,7 +82,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
               error: data.job.error ?? null
             }
           });
-          return NextResponse.json({ job: updated });
+          return NextResponse.json({
+            job: updated,
+            ...(importedWebsite ? { website: importedWebsite, summary: importSummary } : {})
+          });
         }
       }
     } catch {

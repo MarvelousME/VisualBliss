@@ -111,7 +111,16 @@ async function fetchRobotsPinned(
     const req = requester(robotsUrl, {
       method: "GET",
       headers: { "user-agent": "VisualBlissBot/2.0 (+authorized website capture)" },
-      lookup: (_host, _opts, cb) => cb(null, verified.ip, 4)
+      lookup: (_host, opts, cb) => {
+        if (typeof opts === "object" && opts !== null && opts.all) {
+          (cb as unknown as (err: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(
+            null,
+            [{ address: verified.ip, family: 4 }]
+          );
+          return;
+        }
+        cb(null, verified.ip, 4);
+      }
     }, (res) => {
       const status = res.statusCode ?? 0;
       const chunks: Buffer[] = [];
