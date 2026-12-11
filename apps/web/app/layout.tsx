@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "grapesjs/dist/css/grapes.min.css";
 import "./globals.css";
+import FancyTooltipLayer from "../components/ui/FancyTooltip";
 
 export const metadata: Metadata = {
   title: "VisualBliss Studio",
@@ -10,7 +11,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <FancyTooltipLayer />
+      </body>
     </html>
   );
 }

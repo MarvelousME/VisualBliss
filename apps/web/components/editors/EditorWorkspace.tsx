@@ -130,6 +130,14 @@ export default function EditorWorkspace({
               role="tab"
               aria-selected={mode === engineKey}
               className={mode === engineKey ? "active" : ""}
+              data-tip={`${label} Engine`}
+              data-tip-desc={
+                engineKey === "preview"
+                  ? "Pixel-accurate reconstructed preview"
+                  : engineKey === "freeform"
+                    ? "Direct inline click & double-click canvas editing"
+                    : `Live ${label} visual editor synced to Website IR`
+              }
               onClick={() => requestModeSwitch(engineKey)}
             >
               {label}
@@ -141,8 +149,9 @@ export default function EditorWorkspace({
             type="button"
             className="engine-fullpage-btn"
             data-tour="full-page"
+            data-tip="Full Page Preview"
+            data-tip-desc="Expand website edge-to-edge or open in a standalone tab"
             onClick={onOpenFullPage}
-            title="Expand full-page live preview"
           >
             ⛶ Full Page
           </button>

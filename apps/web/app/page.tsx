@@ -15,12 +15,14 @@ import PageManager from "../components/pages/PageManager";
 import FullPagePreviewModal from "../components/preview/FullPagePreviewModal";
 import StudioTourOverlay from "../components/tour/StudioTourOverlay";
 import { INITIAL_TOUR_STEPS, TOUR_STORAGE_KEY, type GuideStep } from "../components/tour/feature-guide";
+import { NotificationProvider, RealtimeNotificationBell, useNotifications } from "../components/ui/NotificationProvider";
 import type { BrandConfig, ResolvedTenantSettings } from "../lib/tenant-settings";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
 type ProjectSummary = { id: string; name: string };
 
-export default function StudioPage() {
+function StudioWorkspaceContent() {
+  const { notify, confirm } = useNotifications();
   const [website, setWebsite] = useState<WebsiteIR>(demoWebsite);
   const [selected, setSelected] = useState("heading");
   const [leftOpen, setLeftOpen] = useState(true);
@@ -28,7 +30,10 @@ export default function StudioPage() {
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [preview, setPreview] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [prompt, setPrompt] = useState("");
-  const [notice, setNotice] = useState("");
+  const setNotice = useCallback((message: string) => {
+    if (!message) return;
+    notify({ title: message });
+  }, [notify]);
   const [history, setHistory] = useState<WebsiteIR[]>([]);
   const [future, setFuture] = useState<WebsiteIR[]>([]);
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
@@ -325,6 +330,17 @@ export default function StudioPage() {
   }
 
   async function publishProject() {
+    if (publishStatus === "publish") {
+      const ok = await confirm({
+        title: "Publish Live to WordPress?",
+        message: `This will publish "${website.title}" immediately as a live public WordPress page.`,
+        detail: "Switch the dropdown to Draft if you want to review in WordPress before going live.",
+        severity: "warning",
+        confirmText: "Publish live now",
+        cancelText: "Cancel"
+      });
+      if (!ok) return;
+    }
     const projectId = await saveProject();
     if (!projectId) return;
     setBusy(true);
@@ -353,8 +369,22 @@ export default function StudioPage() {
         </div>
         <nav aria-label="Primary navigation">
           <div className="sidebar-cta-group" data-tour="new-project">
-            <button className="nav-row primary-cta" onClick={newProject}><span>+ New project</span><small>Wizard</small></button>
-            <button className="nav-row" onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}><span>Resume Wizard</span><small>✦</small></button>
+            <button
+              className="nav-row primary-cta"
+              data-tip="Create New Project"
+              data-tip-desc="Opens the Creation Wizard (Manual, AI, URL Import, ZIP or Figma) and archives current work to history"
+              onClick={newProject}
+            >
+              <span>+ New project</span><small>Wizard</small>
+            </button>
+            <button
+              className="nav-row"
+              data-tip="Resume Creation Wizard"
+              data-tip-desc="Continue an in-progress creation or import draft"
+              onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}
+            >
+              <span>Resume Wizard</span><small>✦</small>
+            </button>
           </div>
 
           <p className="sidebar-label">PROJECTS</p>
@@ -382,16 +412,22 @@ export default function StudioPage() {
 
           <p className="sidebar-label">LIBRARY &amp; VAULT</p>
           <div data-tour="libraries">
-            <button className="nav-row" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
-            <button className="nav-row" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
-            <button className="nav-row" data-tour="assets" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
-            <button className="nav-row" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
+            <button className="nav-row" data-tip="Templates Library" data-tip-desc="Insert curated sections and page starters" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
+            <button className="nav-row" data-tip="Reusable Components" data-tip-desc="Insert and manage synced components across pages" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
+            <button className="nav-row" data-tour="assets" data-tip="Asset Vault" data-tip-desc="Browse all uploaded & imported CSS, JS, images, fonts, SVGs & media" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
+            <button className="nav-row" data-tip="Framework Integrations" data-tip-desc="Enable Tailwind, Bootstrap, GSAP, Framer Motion or Three.js" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
           </div>
 
           {currentUser?.role === "ADMIN" && (
             <>
               <p className="sidebar-label">SAAS ADMINISTRATION</p>
-              <button className="nav-row admin-nav-trigger" data-tour="admin-console" onClick={() => setAdminOpen(true)}>
+              <button
+                className="nav-row admin-nav-trigger"
+                data-tour="admin-console"
+                data-tip="SaaS Admin & Solution Settings"
+                data-tip-desc="Manage users, RBAC, bespoke white-label branding, AI keys, billing, security & POPIA audit logs"
+                onClick={() => setAdminOpen(true)}
+              >
                 <span>Admin &amp; Settings</span><small>⚙</small>
               </button>
             </>
@@ -406,14 +442,21 @@ export default function StudioPage() {
       <section className="workspace">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="icon-button" aria-label="Toggle navigation" title="Toggle sidebar" onClick={() => setLeftOpen((value) => !value)}>☰</button>
+            <button className="icon-button" aria-label="Toggle navigation" data-tip="Toggle Sidebar" data-tip-desc="Expand or collapse navigation panel" onClick={() => setLeftOpen((value) => !value)}>☰</button>
             <div className="project-name"><span className="status-dot" />{website.title} <small>{savedProjectId ? "/ Saved project" : "/ Unsaved project"}</small></div>
           </div>
 
           <div className="topbar-center">
             <div className="action-pill-group" data-tour="viewport-controls" role="group" aria-label="Viewport breakpoints">
               {(["desktop", "tablet", "mobile"] as const).map((size) => (
-                <button key={size} className={preview === size ? "active" : ""} onClick={() => setPreview(size)} aria-label={`${size} preview`} title={`${size} viewport`}>
+                <button
+                  key={size}
+                  className={preview === size ? "active" : ""}
+                  onClick={() => setPreview(size)}
+                  aria-label={`${size} preview`}
+                  data-tip={`${size[0].toUpperCase()}${size.slice(1)} Viewport`}
+                  data-tip-desc={size === "desktop" ? "1440px desktop preview" : size === "tablet" ? "768px tablet breakpoint" : "390px mobile breakpoint"}
+                >
                   {size[0].toUpperCase()}
                 </button>
               ))}
@@ -422,28 +465,30 @@ export default function StudioPage() {
 
           <div className="top-actions">
             <div className="action-pill-group" data-tour="undo-redo">
-              <button className="icon-button" aria-label="Undo" title="Undo" onClick={undo}>↶</button>
-              <button className="icon-button" aria-label="Redo" title="Redo" onClick={redo}>↷</button>
+              <button className="icon-button" aria-label="Undo" data-tip="Undo" data-tip-shortcut="Ctrl+Z" onClick={undo}>↶</button>
+              <button className="icon-button" aria-label="Redo" data-tip="Redo" data-tip-shortcut="Ctrl+Y" onClick={redo}>↷</button>
             </div>
             <button
               type="button"
               className="topbar-pill-btn guide-btn"
+              data-tip="Guided Tour & Feature Finder"
+              data-tip-desc="Replay the interactive tour or ask where any feature is"
               onClick={() => setFinderOpen(true)}
-              title="Launch Guided Tour or ask where any feature is"
             >
               ? Tour &amp; Find
             </button>
-            <button className="icon-button" data-tour="theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme" title="Toggle Dark/Light theme">◐</button>
+            <RealtimeNotificationBell />
+            <button className="icon-button" data-tour="theme-toggle" data-tip="Switch Studio Theme" data-tip-desc={`Switch to ${theme === "dark" ? "Light" : "Dark"} mode`} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">◐</button>
             <div className="action-pill-group" data-tour="publish-actions">
-              <button onClick={exportHtml} disabled={busy}>Export HTML</button>
-              <button onClick={() => void saveProject()} disabled={busy}>Save</button>
-              <select aria-label="WordPress publishing status" value={publishStatus} onChange={(event) => setPublishStatus(event.target.value as "draft" | "publish")}>
+              <button data-tip="Export HTML" data-tip-desc="Download standalone sanitized HTML bundle" onClick={exportHtml} disabled={busy}>Export HTML</button>
+              <button data-tip="Save Revision" data-tip-shortcut="Ctrl+S" data-tip-desc="Persist an immutable version snapshot to PostgreSQL" onClick={() => void saveProject()} disabled={busy}>Save</button>
+              <select aria-label="WordPress publishing status" data-tip="WordPress Status" data-tip-desc="Choose Draft or immediate live publication" value={publishStatus} onChange={(event) => setPublishStatus(event.target.value as "draft" | "publish")}>
                 <option value="draft">Draft</option><option value="publish">Publish now</option>
               </select>
-              <button className="publish" onClick={() => void publishProject()} disabled={busy}>Publish to WordPress</button>
+              <button className="publish" data-tip="Publish to WordPress" data-tip-desc="Idempotently sync this project to your WordPress site" onClick={() => void publishProject()} disabled={busy}>Publish to WordPress</button>
             </div>
-            <button className="icon-button" aria-label="Toggle inspector" title="Toggle Inspector panel" onClick={() => setRightOpen((value) => !value)}>◫</button>
-            <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.replace("/login"); }}>↪</button>
+            <button className="icon-button" aria-label="Toggle inspector" data-tip="Toggle Inspector" data-tip-desc="Show or hide the responsive visual inspector" onClick={() => setRightOpen((value) => !value)}>◫</button>
+            <button className="icon-button" aria-label="Sign out" data-tip="Sign Out" data-tip-desc="End your current authenticated Studio session" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.replace("/login"); }}>↪</button>
           </div>
         </header>
 
@@ -597,8 +642,14 @@ export default function StudioPage() {
       {brandConfig?.customCss && (
         <style id="vb-bespoke-studio-css" dangerouslySetInnerHTML={{ __html: brandConfig.customCss.replace(/<\/style/gi, "") }} />
       )}
-
-      {notice && <div className="toast" role="status" aria-live="polite" onClick={() => setNotice("")}>{notice}</div>}
     </main>
+  );
+}
+
+export default function StudioPage() {
+  return (
+    <NotificationProvider enabledRealtime>
+      <StudioWorkspaceContent />
+    </NotificationProvider>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { StudioEditorMode } from "../editors/EditorContract";
+import { useNotifications } from "../ui/NotificationProvider";
 import type {
   AiConfig,
   BrandConfig,
@@ -75,6 +76,7 @@ export default function AdminConsoleModal({
   onClose,
   onSettingsApplied
 }: AdminConsoleModalProps) {
+  const { notify, confirm } = useNotifications();
   const [tab, setTab] = useState<AdminTab>("users");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -223,6 +225,16 @@ export default function AdminConsoleModal({
   }
 
   async function deleteUser(userId: string, email: string) {
+    const confirmed = await confirm({
+      title: "Remove User Account?",
+      message: `Permanently remove ${email} from this tenant?`,
+      detail: "Their active sessions will be invalidated immediately. Audit history is preserved.",
+      severity: "danger",
+      confirmText: "Remove user",
+      cancelText: "Keep user"
+    });
+    if (!confirmed) return;
+
     setSaving(true);
     setErrorMsg("");
     setStatusMsg("");
@@ -231,9 +243,12 @@ export default function AdminConsoleModal({
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Could not delete user");
       setStatusMsg(`Removed user ${email}`);
+      notify({ title: "User removed", message: `${email} was removed from the tenant directory.`, severity: "warning" });
       await Promise.all([loadUsers(userQuery), loadSettings(), loadAudit(auditFilter)]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "User deletion failed");
+      const msg = err instanceof Error ? err.message : "User deletion failed";
+      setErrorMsg(msg);
+      notify({ title: "User deletion failed", message: msg, severity: "error" });
     } finally {
       setSaving(false);
     }
@@ -271,12 +286,28 @@ export default function AdminConsoleModal({
   }
 
   async function rotateSecret(key: keyof typeof secretInputs, clear = false) {
+    if (clear) {
+      const confirmed = await confirm({
+        title: "Clear Encrypted Secret?",
+        message: `Remove stored credential "${key}" from this tenant?`,
+        detail: "Integrations relying on this secret will fall back to environment configuration or pause until rotated.",
+        severity: "danger",
+        confirmText: "Clear secret",
+        cancelText: "Cancel"
+      });
+      if (!confirmed) return;
+    }
     const value = clear ? null : secretInputs[key].trim();
     if (!clear && !value) {
       setErrorMsg("Enter a secret value before saving, or click Clear.");
       return;
     }
     await saveSection({ secrets: { [key]: value } }, clear ? `${key} cleared` : `${key} encrypted & rotated`);
+    notify({
+      title: clear ? "Secret cleared" : "Secret encrypted & saved",
+      message: `${key} updated with AES-256-GCM protection.`,
+      severity: clear ? "warning" : "success"
+    });
     setSecretInputs((prev) => ({ ...prev, [key]: "" }));
   }
 
