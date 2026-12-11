@@ -870,6 +870,92 @@ export const demoWebsiteV1 = (): WebsiteIRV1 => ({
   revisions: []
 });
 
+export const createBlankWebsite = (title = "Untitled Website", includeStarterHeading = true): WebsiteIR => {
+  const cleanTitle = title.trim() || "Untitled Website";
+  const root: WebsiteNode = {
+    id: "root",
+    type: "root",
+    tagName: "main",
+    name: "Page Root",
+    props: { lang: "en-ZA" },
+    styles: {
+      base: { background: "#FFFFFF", color: "#18201B", minHeight: "100vh", padding: "48px 8%" }
+    },
+    source: { engine: "visualbliss", originMode: "authored", confidence: 1 },
+    children: includeStarterHeading
+      ? [
+          {
+            id: "hero",
+            type: "section",
+            tagName: "section",
+            name: "Main Section",
+            props: { "aria-label": "Main" },
+            styles: {
+              base: { maxWidth: "1120px", margin: "0 auto", padding: "32px 0" }
+            },
+            accessibility: { landmark: "region", ariaLabel: "Main" },
+            source: { engine: "visualbliss", selector: "section.main", originMode: "authored", confidence: 1 },
+            children: [
+              {
+                id: "heading",
+                type: "heading",
+                tagName: "h1",
+                name: "Page Heading",
+                props: { text: cleanTitle },
+                styles: {
+                  base: { fontSize: "clamp(2rem, 5vw, 4rem)", lineHeight: "1.1" }
+                },
+                children: []
+              }
+            ]
+          }
+        ]
+      : []
+  };
+
+  return {
+    schemaVersion: "2.0",
+    projectId: "new",
+    title: cleanTitle,
+    locale: "en-ZA",
+    activePageId: "page-home",
+    breakpoints: structuredClone(DEFAULT_BREAKPOINTS),
+    tokens: [],
+    pages: [
+      {
+        id: "page-home",
+        slug: "home",
+        route: "/",
+        title: cleanTitle,
+        isHome: true,
+        seo: {
+          title: cleanTitle,
+          description: ""
+        },
+        root
+      }
+    ],
+    sharedLayouts: [],
+    navigation: [
+      { id: "nav-home", label: "Home", pageId: "page-home", href: "/", target: "_self", order: 0 }
+    ],
+    assets: [],
+    motion: {
+      reducedMotionPolicy: "respect",
+      timelines: []
+    },
+    components: [],
+    integrations: [],
+    provenance: {
+      createdBy: "manual",
+      observedVsInferred: [],
+      unsupportedFeatures: []
+    },
+    root,
+    revisions: []
+  };
+};
+
 export const demoWebsite = (): WebsiteIR => {
   const root: WebsiteNode = {
     id: "root",

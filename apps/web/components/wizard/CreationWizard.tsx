@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { demoWebsite, type WebsiteIR } from "@visualbliss/shared";
+import { createBlankWebsite, type WebsiteIR } from "@visualbliss/shared";
 import {
   WIZARD_STORAGE_KEY,
   createInitialWizardState,
@@ -14,12 +14,24 @@ import {
 
 interface CreationWizardProps {
   figmaEnabled?: boolean;
+  freshStart?: boolean;
+  onBeforeCreate?: () => Promise<void> | void;
   onProjectCreated(projectId: string, website: WebsiteIR, message: string): void;
   onClose(): void;
 }
 
-export default function CreationWizard({ figmaEnabled = false, onProjectCreated, onClose }: CreationWizardProps) {
+export default function CreationWizard({
+  figmaEnabled = false,
+  freshStart = false,
+  onBeforeCreate,
+  onProjectCreated,
+  onClose
+}: CreationWizardProps) {
   const [state, setState] = useState<WizardDraftState>(() => {
+    if (freshStart) {
+      if (typeof window !== "undefined") window.localStorage.removeItem(WIZARD_STORAGE_KEY);
+      return createInitialWizardState();
+    }
     if (typeof window === "undefined") return createInitialWizardState();
     return restoreWizardState(window.localStorage.getItem(WIZARD_STORAGE_KEY));
   });
@@ -56,14 +68,41 @@ export default function CreationWizard({ figmaEnabled = false, onProjectCreated,
       return;
     }
 
+    // Validate branch inputs before archiving/clearing the current workspace
+    if (state.branch === "ai" && !state.aiPrompt.trim()) {
+      update({ status: "error", error: "Enter a prompt describing the website you want to build" });
+      return;
+    }
+    if (state.branch === "url") {
+      if (!state.sourceUrl.trim()) {
+        update({ status: "error", error: "Enter a public HTTP(S) URL" });
+        return;
+      }
+      if (!state.urlAuthorized) {
+        update({ status: "error", error: "Confirm you are authorized to capture this website" });
+        return;
+      }
+    }
+    if (state.branch === "zip" && !zipFile) {
+      update({ status: "error", error: "Select a .zip archive to import" });
+      return;
+    }
+    if (state.branch === "design" && !state.figmaFileKey.trim()) {
+      update({ status: "error", error: "Enter a Figma file key" });
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
-    update({ status: "running", error: null, progressMessage: `Starting ${state.branch} workflow...` });
+    update({ status: "running", error: null, progressMessage: "Archiving previous workspace to history and clearing canvas..." });
 
     try {
+      await onBeforeCreate?.();
+      update({ progressMessage: `Starting ${state.branch} workflow...` });
+
       if (state.branch === "manual") {
         const title = state.projectTitle.trim() || "Untitled Website";
-        const site = { ...demoWebsite(), title };
+        const site = createBlankWebsite(title, true);
         const res = await fetch("/api/projects", {
           method: "POST",
           headers: { "content-type": "application/json" },

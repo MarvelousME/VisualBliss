@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyIRPatch, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
+import { applyIRPatch, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
 import CreationWizard from "../components/wizard/CreationWizard";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
@@ -34,6 +34,8 @@ export default function StudioPage() {
   const [engineActions, setEngineActions] = useState<EditorActions | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardFreshStart, setWizardFreshStart] = useState(false);
+  const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [figmaConnected, setFigmaConnected] = useState(false);
@@ -102,12 +104,54 @@ export default function StudioPage() {
   }
 
   function newProject() {
-    setWebsite(demoWebsite());
+    setWizardFreshStart(true);
+    setWizardOpen(true);
+  }
+
+  async function archiveAndClearBeforeCreate() {
+    const previousSnapshot = structuredClone(website);
+    const hasPreviousContent = previousSnapshot.pages.some((page) => page.root.children.length > 0);
+
+    // 1. Write the previous workspace into in-session Undo history
+    if (hasPreviousContent) {
+      setHistory((items) => [...items, previousSnapshot]);
+    }
+
+    // 2. Persist the previous workspace into durable project/revision history
+    if (savedProjectId) {
+      await fetch(`/api/projects/${savedProjectId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          website: previousSnapshot,
+          name: previousSnapshot.title,
+          label: "Archived to history before new project"
+        })
+      }).catch(() => null);
+    } else if (hasPreviousContent) {
+      await fetch("/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          website: previousSnapshot,
+          name: previousSnapshot.title,
+          label: "Archived to history before new project"
+        })
+      }).catch(() => null);
+    }
+
+    // 3. Clear everything from the active workspace so only the new request shows
     setSavedProjectId(null);
-    setSelected("heading");
-    setHistory([]);
+    setWebsite(createBlankWebsite("Creating project...", false));
+    setSelected("root");
+    setPrompt("");
     setFuture([]);
-    setNotice("New project started");
+    setEngineActions(null);
+    setVaultOpen(false);
+    setLibraryKind(null);
+    setIntegrationsOpen(false);
+    setWorkspaceEpoch((epoch) => epoch + 1);
+    await refreshProjects().catch(() => null);
   }
 
   function undo() {
@@ -240,7 +284,7 @@ export default function StudioPage() {
         <div className="brand"><span className="brand-mark">V</span><strong>VISUALBLISS</strong></div>
         <nav aria-label="Primary navigation">
           <button className="nav-row" onClick={newProject}><span>New project</span><small>+</small></button>
-          <button className="nav-row" onClick={() => setWizardOpen(true)}><span>Creation Wizard</span><small>✦</small></button>
+          <button className="nav-row" onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}><span>Creation Wizard</span><small>✦</small></button>
           <p className="sidebar-label">PROJECTS</p>
           <div className="project-list">
             {projects.map((project) => (
@@ -297,6 +341,7 @@ export default function StudioPage() {
           onModeChange={setEditorMode}
           website={website}
           savedProjectId={savedProjectId}
+          workspaceEpoch={workspaceEpoch}
           selectedNodeId={selected}
           viewport={preview}
           onChange={(next) => {
@@ -335,15 +380,18 @@ export default function StudioPage() {
       {wizardOpen && (
         <CreationWizard
           figmaEnabled={figmaConnected}
-          onClose={() => setWizardOpen(false)}
+          freshStart={wizardFreshStart}
+          onBeforeCreate={archiveAndClearBeforeCreate}
+          onClose={() => { setWizardOpen(false); setWizardFreshStart(false); }}
           onProjectCreated={(id, createdSite, msg) => {
             setSavedProjectId(id);
             setWebsite(createdSite);
             const active = getActivePage(createdSite);
             setSelected(active.root.children[0]?.children[0]?.id ?? active.root.children[0]?.id ?? active.root.id);
-            setHistory([]);
             setFuture([]);
+            setWorkspaceEpoch((epoch) => epoch + 1);
             setWizardOpen(false);
+            setWizardFreshStart(false);
             setNotice(msg);
             void refreshProjects();
           }}

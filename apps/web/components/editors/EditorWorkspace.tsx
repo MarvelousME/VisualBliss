@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, useState, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import {
   analyzeEngineSwitchLoss,
   getActivePage,
@@ -57,6 +57,7 @@ interface EditorWorkspaceProps {
   onModeChange(mode: StudioEditorMode): void;
   website: WebsiteIR;
   savedProjectId: string | null;
+  workspaceEpoch?: number;
   selectedNodeId: string;
   viewport: "desktop" | "tablet" | "mobile";
   onChange(website: WebsiteIR): void;
@@ -70,6 +71,7 @@ export default function EditorWorkspace({
   onModeChange,
   website,
   savedProjectId,
+  workspaceEpoch = 0,
   selectedNodeId,
   viewport,
   onChange,
@@ -79,6 +81,11 @@ export default function EditorWorkspace({
 }: EditorWorkspaceProps) {
   const [pendingSwitch, setPendingSwitch] = useState<{ target: EngineName; losses: LossReportItem[] } | null>(null);
   const [conversionWarnings, setConversionWarnings] = useState<string[]>([]);
+
+  useEffect(() => {
+    setPendingSwitch(null);
+    setConversionWarnings([]);
+  }, [workspaceEpoch]);
 
   function requestModeSwitch(nextMode: StudioEditorMode) {
     if (nextMode === mode) return;
@@ -98,7 +105,7 @@ export default function EditorWorkspace({
   }
 
   const activePage = getActivePage(website);
-  const editorKey = `${savedProjectId ?? "unsaved"}:${website.projectId}:${website.activePageId}`;
+  const editorKey = `${workspaceEpoch}:${savedProjectId ?? "unsaved"}:${website.projectId}:${website.activePageId}`;
 
   return (
     <div className="editor-workspace-root">
