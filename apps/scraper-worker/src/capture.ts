@@ -142,7 +142,7 @@ async function fetchRobotsPinned(
       });
       res.on("error", fail);
     });
-    req.setTimeout(8_000, () => req.destroy(new Error("robots.txt request timed out")));
+    req.setTimeout(60_000, () => req.destroy(new Error("robots.txt request timed out")));
     req.on("error", fail);
     req.end();
   });

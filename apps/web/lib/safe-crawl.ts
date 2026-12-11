@@ -155,7 +155,7 @@ async function requestPinned(
       });
       response.on("error", fail);
     });
-    req.setTimeout(12_000, () => req.destroy(new Error("Source request timed out")));
+    req.setTimeout(300_000, () => req.destroy(new Error("Source request timed out after 5 minutes")));
     req.on("error", fail);
     req.end();
   });

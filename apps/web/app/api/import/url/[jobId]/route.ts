@@ -5,6 +5,8 @@ import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../..
 import { prisma } from "../../../../../lib/prisma";
 import { importWebsiteFromUrl } from "../../../../../lib/url-import-pipeline";
 
+export const maxDuration = 300;
+
 type RouteContext = { params: Promise<{ jobId: string }> };
 
 function toJson(value: unknown): Prisma.InputJsonValue {
@@ -26,7 +28,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if ((job.status === "queued" || job.status === "running") && workerUrl && workerToken) {
     try {
       const res = await fetch(new URL(`/jobs/${jobId}`, workerUrl), {
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(30_000),
         headers: {
           authorization: `Bearer ${workerToken}`,
           "x-worker-tenant-id": principal.tenantId

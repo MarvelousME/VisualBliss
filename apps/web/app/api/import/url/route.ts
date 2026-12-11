@@ -6,6 +6,8 @@ import { prisma } from "../../../../lib/prisma";
 import { fetchPublicUrl, isAllowedByRobots, validateSourceUrl } from "../../../../lib/safe-crawl";
 import { importWebsiteFromUrl } from "../../../../lib/url-import-pipeline";
 
+export const maxDuration = 300;
+
 function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
@@ -60,7 +62,9 @@ export async function POST(request: NextRequest) {
     maxPages: Math.max(1, Math.min(15, Number(body?.budget?.maxPages ?? 5))),
     maxDepth: Math.max(0, Math.min(3, Number(body?.budget?.maxDepth ?? 2))),
     maxBytesPerPage: Math.max(64 * 1024, Math.min(5 * 1024 * 1024, Number(body?.budget?.maxBytesPerPage ?? 2 * 1024 * 1024))),
-    maxTotalBytes: Math.max(256 * 1024, Math.min(25 * 1024 * 1024, Number(body?.budget?.maxTotalBytes ?? 15 * 1024 * 1024)))
+    maxTotalBytes: Math.max(256 * 1024, Math.min(25 * 1024 * 1024, Number(body?.budget?.maxTotalBytes ?? 15 * 1024 * 1024))),
+    pageTimeoutMs: Math.max(2_000, Math.min(300_000, Number(body?.budget?.pageTimeoutMs ?? 300_000))),
+    jobTimeoutMs: Math.max(5_000, Math.min(300_000, Number(body?.budget?.jobTimeoutMs ?? 300_000)))
   };
 
   if (mode === "playwright") {
@@ -100,7 +104,7 @@ export async function POST(request: NextRequest) {
     try {
       const dispatch = await fetch(new URL("/jobs", workerUrl), {
         method: "POST",
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(30_000),
         headers: {
           authorization: `Bearer ${workerToken}`,
           "content-type": "application/json"

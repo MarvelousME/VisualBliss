@@ -18,8 +18,8 @@ export const DEFAULT_CAPTURE_BUDGET: CaptureBudget = {
   maxBytesPerPage: 2 * 1024 * 1024,
   maxTotalBytes: 15 * 1024 * 1024,
   maxResourcesPerPage: 60,
-  pageTimeoutMs: 25_000,
-  jobTimeoutMs: 120_000,
+  pageTimeoutMs: 300_000,
+  jobTimeoutMs: 300_000,
   maxRedirects: 5
 };
 
@@ -191,8 +191,8 @@ export function clampCaptureBudget(partial?: Partial<CaptureBudget>): CaptureBud
     maxBytesPerPage: Math.max(16 * 1024, Math.min(5 * 1024 * 1024, partial?.maxBytesPerPage ?? DEFAULT_CAPTURE_BUDGET.maxBytesPerPage)),
     maxTotalBytes: Math.max(64 * 1024, Math.min(25 * 1024 * 1024, partial?.maxTotalBytes ?? DEFAULT_CAPTURE_BUDGET.maxTotalBytes)),
     maxResourcesPerPage: Math.max(5, Math.min(150, partial?.maxResourcesPerPage ?? DEFAULT_CAPTURE_BUDGET.maxResourcesPerPage)),
-    pageTimeoutMs: Math.max(2_000, Math.min(45_000, partial?.pageTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.pageTimeoutMs)),
-    jobTimeoutMs: Math.max(5_000, Math.min(180_000, partial?.jobTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.jobTimeoutMs)),
+    pageTimeoutMs: Math.max(2_000, Math.min(300_000, partial?.pageTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.pageTimeoutMs)),
+    jobTimeoutMs: Math.max(5_000, Math.min(300_000, partial?.jobTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.jobTimeoutMs)),
     maxRedirects: Math.max(0, Math.min(5, partial?.maxRedirects ?? DEFAULT_CAPTURE_BUDGET.maxRedirects))
   };
 }

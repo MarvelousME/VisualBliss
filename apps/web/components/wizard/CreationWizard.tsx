@@ -149,7 +149,7 @@ export default function CreationWizard({
         if (pwRes.ok && pwData?.jobId) {
           const jobId = String(pwData.jobId);
           update({ urlJobId: jobId, progressMessage: "Browser capture running: extracting DOM, computed styles, CSS, JS & all assets..." });
-          for (let attempt = 0; attempt < 90; attempt += 1) {
+          for (let attempt = 0; attempt < 300; attempt += 1) {
             if (controller.signal.aborted) throw Object.assign(new Error("Cancelled"), { name: "AbortError" });
             await new Promise((r) => setTimeout(r, 1000));
             const pollRes = await fetch(`/api/import/url/${jobId}`, { signal: controller.signal });
