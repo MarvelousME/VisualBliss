@@ -501,7 +501,7 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
     children: compiledChildren
   };
 
-  const tokenResult = extractDesignTokens(cssAst.rootVariables, [root]);
+  const tokenResult = extractDesignTokens(cssAst.rootVariables, [root], cssAst.rules);
   const components = detectReusableComponents([root]);
 
   const observedVsInferred: Array<{ aspect: string; mode: "observed" | "inferred"; confidence: number; note?: string }> = [

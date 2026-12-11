@@ -9,5 +9,7 @@ playwright-report/
 *.log
 *.zip
 database/*.db
+data/
+apps/web/data/
 *.tsbuildinfo
 apps/desktop/release-manifest.json
