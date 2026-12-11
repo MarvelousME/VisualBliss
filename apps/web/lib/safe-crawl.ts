@@ -124,7 +124,16 @@ async function requestPinned(
     const req = requester(url, {
       method: "GET",
       headers: { "user-agent": "VisualBlissBot/2.0 (+authorized website import)", accept: "text/html,text/plain;q=0.8,*/*;q=0.1" },
-      lookup: (_hostname, _options, callback) => callback(null, address, 4)
+      lookup: (_hostname, options, callback) => {
+        if (typeof options === "object" && options !== null && options.all) {
+          (callback as unknown as (err: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(
+            null,
+            [{ address, family: 4 }]
+          );
+          return;
+        }
+        callback(null, address, 4);
+      }
     }, (response) => {
       const status = response.statusCode ?? 0;
       const chunks: Buffer[] = [];
