@@ -80,9 +80,9 @@ export async function authenticateRequest(request: NextRequest): Promise<Princip
   if (!claims) return null;
   const user = await prisma.user.findUnique({
     where: { id: claims.sub },
-    select: { id: true, tenantId: true, role: true }
+    select: { id: true, tenantId: true, role: true, status: true }
   });
-  if (!user || !["ADMIN", "EDITOR", "VIEWER"].includes(user.role)) return null;
+  if (!user || !["ADMIN", "EDITOR", "VIEWER"].includes(user.role) || user.status === "SUSPENDED") return null;
   return { subject: user.id, tenantId: user.tenantId, role: user.role as Role, service: false };
 }
 

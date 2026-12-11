@@ -21,21 +21,40 @@ model Tenant {
   subscription      Subscription?
   paymentEvents     PaymentWebhookEvent[]
   privacyRequests   PrivacyRequest[]
+  settings          TenantSettings?
   createdAt         DateTime              @default(now())
   updatedAt    DateTime      @updatedAt
 }
 
 model User {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
-  email     String   @unique
+  id           String    @id @default(cuid())
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id])
+  email        String    @unique
+  displayName  String?
   passwordHash String
-  role      String   @default("EDITOR")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  role         String    @default("EDITOR")
+  status       String    @default("ACTIVE")
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([tenantId])
+}
+
+model TenantSettings {
+  id                      String   @id @default(cuid())
+  tenantId                String   @unique
+  tenant                  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  brandConfig             Json     @default("{}")
+  aiConfig                Json     @default("{}")
+  integrationsConfig      Json     @default("{}")
+  securityConfig          Json     @default("{}")
+  complianceConfig        Json     @default("{}")
+  encryptedSecrets        Json     @default("{}")
+  updatedBy               String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 }
 
 model Project {

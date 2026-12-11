@@ -55,6 +55,7 @@ class EditorErrorBoundary extends Component<
 interface EditorWorkspaceProps {
   mode: StudioEditorMode;
   onModeChange(mode: StudioEditorMode): void;
+  enabledEditors?: StudioEditorMode[];
   website: WebsiteIR;
   savedProjectId: string | null;
   workspaceEpoch?: number;
@@ -69,6 +70,7 @@ interface EditorWorkspaceProps {
 export default function EditorWorkspace({
   mode,
   onModeChange,
+  enabledEditors,
   website,
   savedProjectId,
   workspaceEpoch = 0,
@@ -118,7 +120,7 @@ export default function EditorWorkspace({
             ["puck", "Puck"],
             ["craftjs", "Craft.js"]
           ] as Array<[StudioEditorMode, string]>
-        ).map(([engineKey, label]) => (
+        ).filter(([engineKey]) => !enabledEditors || enabledEditors.includes(engineKey)).map(([engineKey, label]) => (
           <button
             key={engineKey}
             type="button"

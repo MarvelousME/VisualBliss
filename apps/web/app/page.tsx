@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { applyIRPatch, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
+import AdminConsoleModal from "../components/admin/AdminConsoleModal";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
 import CreationWizard from "../components/wizard/CreationWizard";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
@@ -11,6 +12,7 @@ import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
 import LibraryDrawer from "../components/library/LibraryDrawer";
 import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
+import type { BrandConfig, ResolvedTenantSettings } from "../lib/tenant-settings";
 
 const tools = ["Select", "Section", "Container", "Text", "Image", "Button", "Form"];
 type ProjectSummary = { id: string; name: string };
@@ -38,11 +40,24 @@ export default function StudioPage() {
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{ id: string; email: string; displayName: string | null; role: string } | null>(null);
+  const [brandConfig, setBrandConfig] = useState<BrandConfig | null>(null);
+  const [enabledEditors, setEnabledEditors] = useState<StudioEditorMode[]>(["preview", "freeform", "grapesjs", "puck", "craftjs"]);
   const [figmaConnected, setFigmaConnected] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    if (brandConfig?.primaryAccentColor) {
+      document.documentElement.style.setProperty("--accent", brandConfig.primaryAccentColor);
+    }
+    if (brandConfig?.platformName) {
+      document.title = `${brandConfig.platformName} Studio`;
+    }
+  }, [brandConfig]);
 
   useEffect(() => {
     void (async () => {
@@ -53,6 +68,20 @@ export default function StudioPage() {
           return;
         }
         if (!session.ok) throw new Error("Unable to validate your session");
+        const sessionData = await session.json().catch(() => null);
+        if (sessionData?.user) setCurrentUser(sessionData.user);
+        if (sessionData?.brandConfig) {
+          setBrandConfig(sessionData.brandConfig as BrandConfig);
+          if (sessionData.brandConfig.defaultTheme === "light" || sessionData.brandConfig.defaultTheme === "dark") {
+            setTheme(sessionData.brandConfig.defaultTheme);
+          }
+        }
+        if (Array.isArray(sessionData?.enabledEditors) && sessionData.enabledEditors.length > 0) {
+          setEnabledEditors(sessionData.enabledEditors as StudioEditorMode[]);
+        }
+        if (sessionData?.defaultEditor) {
+          setEditorMode(sessionData.defaultEditor as StudioEditorMode);
+        }
         await refreshProjects();
         const figmaRes = await fetch("/api/integrations/figma").catch(() => null);
         if (figmaRes?.ok) {
@@ -64,6 +93,19 @@ export default function StudioPage() {
       }
     })();
   }, []);
+
+  function handleAdminSettingsApplied(resolved: ResolvedTenantSettings) {
+    setBrandConfig(resolved.brandConfig);
+    setTheme(resolved.brandConfig.defaultTheme);
+    setEnabledEditors(resolved.securityConfig.enabledEditors);
+    if (!resolved.securityConfig.enabledEditors.includes(editorMode)) {
+      setEditorMode(resolved.securityConfig.defaultEditor);
+    }
+    setPublishStatus(resolved.integrationsConfig.defaultPublishStatus);
+    if (resolved.integrationsConfig.figmaEnabled) {
+      setFigmaConnected(true);
+    }
+  }
 
   async function refreshProjects() {
     const response = await fetch("/api/projects");
@@ -281,7 +323,10 @@ export default function StudioPage() {
   return (
     <main className="studio-shell">
       <aside className={`left-panel ${leftOpen ? "" : "closed"}`}>
-        <div className="brand"><span className="brand-mark">V</span><strong>VISUALBLISS</strong></div>
+        <div className="brand">
+          <span className="brand-mark">{brandConfig?.brandMark || "V"}</span>
+          <strong>{brandConfig?.platformName || "VISUALBLISS"}</strong>
+        </div>
         <nav aria-label="Primary navigation">
           <button className="nav-row" onClick={newProject}><span>New project</span><small>+</small></button>
           <button className="nav-row" onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}><span>Creation Wizard</span><small>✦</small></button>
@@ -308,6 +353,11 @@ export default function StudioPage() {
           <button className="nav-row" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
           <button className="nav-row" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
           <button className="nav-row" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
+          {currentUser?.role === "ADMIN" && (
+            <button className="nav-row admin-nav-trigger" onClick={() => setAdminOpen(true)}>
+              <span>Admin & Settings</span><small>⚙</small>
+            </button>
+          )}
         </nav>
         <div className="toolbox">
           <p>ELEMENTS</p>
@@ -339,6 +389,7 @@ export default function StudioPage() {
         <EditorWorkspace
           mode={editorMode}
           onModeChange={setEditorMode}
+          enabledEditors={enabledEditors}
           website={website}
           savedProjectId={savedProjectId}
           workspaceEpoch={workspaceEpoch}
@@ -447,6 +498,18 @@ export default function StudioPage() {
             setVaultOpen(false);
           }}
         />
+      )}
+
+      {adminOpen && currentUser?.role === "ADMIN" && (
+        <AdminConsoleModal
+          currentUserId={currentUser.id}
+          onClose={() => setAdminOpen(false)}
+          onSettingsApplied={handleAdminSettingsApplied}
+        />
+      )}
+
+      {brandConfig?.customCss && (
+        <style id="vb-bespoke-studio-css" dangerouslySetInnerHTML={{ __html: brandConfig.customCss.replace(/<\/style/gi, "") }} />
       )}
 
       {notice && <div className="toast" role="status" aria-live="polite" onClick={() => setNotice("")}>{notice}</div>}
