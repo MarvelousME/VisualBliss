@@ -194,18 +194,21 @@ describe("Deep URL import pipeline — copies CSS, inline styles, JS, media, fon
     expect(result.website.tokens.length).toBeGreaterThan(0);
     expect(result.website.tokens.some((t) => t.cssVar === "--brand-primary" || t.value.toUpperCase() === "#1F5B4C")).toBe(true);
 
-    // Verify imported CSS had all url(...) rewritten to local /api/assets/<id> vault URLs
-    expect(result.website.customCss).toContain("@font-face");
-    expect(result.website.customCss).toContain("/api/assets/vault-asset-");
-    expect(result.website.customCss).not.toContain("../fonts/brand.woff2");
-    expect(result.website.customCss).not.toContain("../images/hero-bg.png");
+    // Verify imported CSS stored in Asset Vault had all url(...) rewritten to local /api/assets/<id> vault URLs
+    const allStoredCss = [...storedBuffers.values()].map((b) => b.toString("utf8")).join("\n");
+    expect(allStoredCss).toContain("@font-face");
+    expect(allStoredCss).toContain("/api/assets/vault-asset-");
+    expect(allStoredCss).not.toContain("../fonts/brand.woff2");
+    expect(allStoredCss).not.toContain("../images/hero-bg.png");
 
-    // Verify rendered HTML includes rewritten local vault assets, classes, inline styles and @font-face
+    // Verify rendered HTML links ALL copied stylesheets directly without truncation, preserves classes, inline styles, real SVG & assets
     const rendered = renderPageHtml(result.website);
+    expect(rendered).toContain('<link rel="stylesheet" href="/api/assets/vault-asset-');
     expect(rendered).toContain("/api/assets/vault-asset-");
     expect(rendered).toContain("hero-banner");
     expect(rendered).toContain("border-radius:16px");
-    expect(rendered).toContain("@font-face");
+    expect(rendered).toContain("<svg ");
+    expect(rendered).not.toContain("[Preserved <svg> graphic]");
     expect(rendered).not.toContain("<script>");
   });
 });

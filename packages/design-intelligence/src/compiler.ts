@@ -2,6 +2,7 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import {
   DEFAULT_BREAKPOINTS,
   WebsiteIRSchema,
+  sanitizeSvgMarkup,
   validateWebsiteIRIntegrity,
   type ResponsiveStyles,
   type WebsiteIR,
@@ -54,6 +55,13 @@ export interface DesignCompileInput {
   stylesheets?: string[];
   fallbackTitle?: string;
   sourceUrl?: string;
+  /**
+   * When true (used when complete linked stylesheets are preserved in Asset Vault),
+   * full CSS AST is still parsed for Design System tokens & components, while individual
+   * IR nodes keep only their explicit inline `style="..."` declarations so `[data-vb-id]`
+   * rules never overwrite the real linked theme stylesheets.
+   */
+  preserveOnlyInlineStyles?: boolean;
   observedViewports?: Partial<Record<"desktop" | "tablet" | "mobile", ObservedViewportStyle[]>>;
 }
 
@@ -63,6 +71,33 @@ export interface DesignCompileResult {
   tokenSummary: { observed: number; inferred: number };
   componentsDetected: number;
   unsupportedFeatures: Array<{ feature: string; severity: "info" | "warning" | "error"; location?: string; fallback?: string }>;
+}
+
+function serializeRawElement(el: HtmlElement): string {
+  const attrs = el.attrs
+    .map((a) => `${a.name}="${a.value.replace(/"/g, "&quot;")}"`)
+    .join(" ");
+  const inner = el.childNodes
+    .map((child) => {
+      if ("value" in child) return child.value;
+      if (isElement(child)) return serializeRawElement(child);
+      return "";
+    })
+    .join("");
+  return `<${el.tagName}${attrs ? ` ${attrs}` : ""}>${inner}</${el.tagName}>`;
+}
+
+function collectDataAttributes(el: HtmlElement): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const a of el.attrs) {
+    const name = a.name.toLowerCase();
+    if (name.startsWith("data-") && name.length <= 60 && a.value.length <= 300) {
+      out[name] = a.value;
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
 }
 
 function isElement(node: HtmlNode): node is HtmlElement {
@@ -195,6 +230,14 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
   }
 
   function resolveElementStyles(el: HtmlElement, desc: ElementDescriptor): { styles: ResponsiveStyles; hasObserved: boolean } {
+    if (input.preserveOnlyInlineStyles) {
+      const inlineOnly = parseInlineStyle(getAttr(el, "style"), cssAst.rootVariables);
+      return {
+        hasObserved: false,
+        styles: { base: inlineOnly }
+      };
+    }
+
     type Candidate = { value: string; important: boolean; specificity: [number, number, number]; order: number };
     const buckets: Record<"base" | "desktop" | "tablet" | "mobile", Map<string, Candidate>> = {
       base: new Map(),
@@ -340,7 +383,7 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
     if (!isElement(node)) return null;
     const tag = node.tagName.toLowerCase();
     if (EXCLUDED_TAGS.has(tag)) return null;
-    if (depth > 28 || ++nodeCount > 1500) {
+    if (depth > 40 || ++nodeCount > 4000) {
       unsupportedFeatures.push({
         feature: "DOM depth/node budget exceeded during compilation",
         severity: "warning",
@@ -349,7 +392,26 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
       return null;
     }
 
-    if (tag === "svg" || tag === "canvas") {
+    if (tag === "svg") {
+      const id = nextId(getAttr(node, "id"));
+      const svgMarkup = sanitizeSvgMarkup(serializeRawElement(node));
+      return {
+        id,
+        type: "icon",
+        tagName: "svg",
+        name: "Inline SVG",
+        props: {
+          ...(getAttr(node, "id") ? { domId: getAttr(node, "id") } : {}),
+          ...(getAttr(node, "class") ? { className: getAttr(node, "class") } : {}),
+          ...(svgMarkup ? { svgMarkup } : {})
+        },
+        styles: { base: {} },
+        source: { engine: "import", selector: "svg", originMode: "observed", confidence: 1 },
+        children: []
+      };
+    }
+
+    if (tag === "canvas") {
       const id = nextId(getAttr(node, "id"));
       unsupportedFeatures.push({
         feature: `Non-HTML vector/graphics element <${tag}>`,
@@ -391,7 +453,7 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
 
     const type: WebsiteNode["type"] = /^h[1-6]$/.test(tag)
       ? "heading"
-      : tag === "p" || tag === "span" || tag === "blockquote" || tag === "label"
+      : ["p", "span", "strong", "em", "small", "b", "i", "u", "code", "pre", "blockquote", "label", "time", "mark", "sup", "sub", "abbr", "cite"].includes(tag)
         ? "text"
         : tag === "img"
           ? "image"
@@ -407,7 +469,7 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
                     ? "listItem"
                     : tag === "form"
                       ? "form"
-                      : tag === "input" || tag === "textarea" || tag === "select"
+                      : tag === "input" || tag === "textarea" || tag === "select" || tag === "option"
                         ? "input"
                         : tag === "video"
                           ? "video"
@@ -416,25 +478,63 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
                             : "container";
 
     const props: Record<string, unknown> = {};
+    if (attrs.id) props.domId = attrs.id.slice(0, 120);
     if (classes.length > 0) props.className = classes.join(" ").slice(0, 400);
-    const leafText = ["heading", "text", "button", "link"].includes(type);
-    const text = leafText ? fullTextContent(node).slice(0, 2000) : directTextContent(node).slice(0, 500);
-    if (text) props.text = text;
+    const dataAttrs = collectDataAttributes(node);
+    if (dataAttrs) props.dataAttrs = dataAttrs;
+    if (attrs.title) props.title = attrs.title.slice(0, 200);
+    if (attrs.target) props.target = attrs.target;
+
+    const hasElementChildren = node.childNodes.some((child) => isElement(child) && !EXCLUDED_TAGS.has(child.tagName.toLowerCase()));
+    const isVoidTag = type === "image" || (type === "input" && tag === "input") || tag === "br" || tag === "hr";
+
     if (type === "link" && attrs.href) props.href = safeUrl(attrs.href, true) ?? "#";
     if (type === "image") {
       const rawImgSrc = attrs.src || attrs["data-src"] || attrs["data-lazy-src"];
       if (rawImgSrc) props.src = safeUrl(rawImgSrc, true) ?? "";
+      if (attrs.width && /^\d{1,5}$/.test(attrs.width)) props.width = attrs.width;
+      if (attrs.height && /^\d{1,5}$/.test(attrs.height)) props.height = attrs.height;
     }
     if (type === "image" && attrs.alt) props.alt = attrs.alt.slice(0, 300);
     if (type === "video" && attrs.src) props.src = safeUrl(attrs.src, true) ?? "";
     if (attrs.placeholder) props.placeholder = attrs.placeholder.slice(0, 120);
     if (attrs.type && type === "input") props.type = attrs.type.slice(0, 40);
 
-    const children = leafText || type === "image" || type === "input"
-      ? []
-      : node.childNodes
-          .map((child) => compileElement(child, [...ancestors, descriptor], depth + 1))
-          .filter((child): child is WebsiteNode => child !== null);
+    let children: WebsiteNode[] = [];
+    if (!isVoidTag) {
+      if (!hasElementChildren) {
+        const text = fullTextContent(node).slice(0, 2000);
+        if (text) props.text = text;
+      } else {
+        // Preserve mixed text + element children in exact DOM order (e.g. <a><img/> Label</a>, <button><svg/> Menu</button>)
+        const compiled: WebsiteNode[] = [];
+        let onlyLeadingText = true;
+        for (const child of node.childNodes) {
+          if (isElement(child)) {
+            onlyLeadingText = false;
+            const cNode = compileElement(child, [...ancestors, descriptor], depth + 1);
+            if (cNode) compiled.push(cNode);
+          } else if ("value" in child) {
+            const snippet = child.value.replace(/\s+/g, " ");
+            if (snippet.trim()) {
+              if (onlyLeadingText && compiled.length === 0 && !props.text) {
+                props.text = snippet.replace(/^\s+/, "").slice(0, 1000);
+              } else {
+                compiled.push({
+                  id: nextId(),
+                  type: "text",
+                  tagName: "span",
+                  props: { text: snippet.slice(0, 1000) },
+                  styles: { base: {} },
+                  children: []
+                });
+              }
+            }
+          }
+        }
+        children = compiled;
+      }
+    }
 
     const id = nextId(attrs.id);
     return {
@@ -461,6 +561,7 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
     };
   }
 
+  const htmlElement = document.childNodes.find((n): n is HtmlElement => isElement(n) && n.tagName === "html");
   const bodyNodes = document.childNodes.flatMap((node) => {
     if (!isElement(node)) return [];
     if (node.tagName === "html") {
@@ -491,11 +592,20 @@ export function compileDesignIntelligence(input: DesignCompileInput): DesignComp
     throw new Error("Design intelligence compiler found no supported DOM elements");
   }
 
+  const rootProps: Record<string, unknown> = {
+    ...(input.preserveOnlyInlineStyles ? { isDocumentBody: true } : {}),
+    ...(htmlElement && getAttr(htmlElement, "class") ? { htmlClass: getAttr(htmlElement, "class") } : {}),
+    ...(htmlElement ? (() => { const d = collectDataAttributes(htmlElement); return d ? { htmlDataAttrs: d } : {}; })() : {}),
+    ...(bodyElement && getAttr(bodyElement, "class") ? { bodyClass: getAttr(bodyElement, "class"), className: getAttr(bodyElement, "class") } : {}),
+    ...(bodyElement && getAttr(bodyElement, "id") ? { bodyId: getAttr(bodyElement, "id") } : {}),
+    ...(bodyElement ? (() => { const d = collectDataAttributes(bodyElement); return d ? { dataAttrs: d } : {}; })() : {})
+  };
+
   const root: WebsiteNode = {
     id: "root",
     type: "root",
     tagName: "main",
-    props: {},
+    props: rootProps,
     styles: bodyStyles,
     source: { engine: "import", selector: "body", originMode: observedNodesCount > 0 ? "observed" : "inferred" },
     children: compiledChildren

@@ -265,20 +265,19 @@ export async function importWebsiteFromUrl(
   principal: Principal,
   input: DeepUrlImportInput
 ): Promise<DeepUrlImportResult> {
-  const maxAssets = input.maxAssets ?? 60;
-  const maxAssetBytes = input.maxAssetBytes ?? 5 * 1024 * 1024;
-  const maxTotalBytes = input.maxTotalBytes ?? 25 * 1024 * 1024;
+  const maxAssets = input.maxAssets ?? 250;
+  const maxAssetBytes = input.maxAssetBytes ?? 10 * 1024 * 1024;
+  const maxTotalBytes = input.maxTotalBytes ?? 100 * 1024 * 1024;
   const fetcher: UrlAssetFetcher = input.fetcher ?? ((u, limit) => fetchPublicUrl(u, limit ?? maxAssetBytes, 5));
   const storage = input.storage ?? getAssetStorage();
   const capturedAt = new Date().toISOString();
 
   const document = parse(input.html, { scriptingEnabled: false });
 
-  // 1. Discover ALL resources & inline code blocks from HTML DOM
-  const externalStylesheetUrls: URL[] = [];
+  // 1. Discover ALL resources & inline code blocks from HTML DOM in exact document cascade order
+  const orderedCssEntries: Array<{ kind: "external"; url: URL } | { kind: "inline"; css: string }> = [];
   const externalScriptUrls: URL[] = [];
   const otherResourceUrls: Array<{ url: URL; alt?: string; preferredKind?: AssetReference["kind"] }> = [];
-  const inlineStyles: string[] = [];
   const inlineScripts: Array<{ content: string; mimeType: string; ext: string }> = [];
   const inlineSvgs: string[] = [];
 
@@ -303,7 +302,7 @@ export async function importWebsiteFromUrl(
           if (rel.includes("stylesheet") || (rel.includes("preload") && getAttr(node, "as")?.toLowerCase() === "style")) {
             if (!seenExternalUrls.has(resolved.toString())) {
               seenExternalUrls.add(resolved.toString());
-              externalStylesheetUrls.push(resolved);
+              orderedCssEntries.push({ kind: "external", url: resolved });
             }
           } else if (rel.includes("preload") && getAttr(node, "as")?.toLowerCase() === "script") {
             if (!seenExternalUrls.has(resolved.toString())) {
@@ -321,7 +320,7 @@ export async function importWebsiteFromUrl(
         }
       } else if (tag === "style") {
         const cssText = fullText(node).trim();
-        if (cssText) inlineStyles.push(cssText);
+        if (cssText) orderedCssEntries.push({ kind: "inline", css: cssText });
       } else if (tag === "script") {
         const src = getAttr(node, "src");
         if (src) {
@@ -366,7 +365,7 @@ export async function importWebsiteFromUrl(
         }
       } else if (tag === "svg") {
         const svgMarkup = serializeSvg(node);
-        if (svgMarkup.length > 0 && svgMarkup.length <= 512 * 1024 && inlineSvgs.length < 15) {
+        if (svgMarkup.length > 0 && svgMarkup.length <= 512 * 1024 && inlineSvgs.length < 40) {
           inlineSvgs.push(svgMarkup);
         }
       }
@@ -385,9 +384,15 @@ export async function importWebsiteFromUrl(
   }
   walkDom(document);
 
-  // Also include extra stylesheets captured by Playwright worker
+  // Also include extra stylesheets captured by Playwright worker (deduplicated against inline styles)
+  const existingInlineSet = new Set(
+    orderedCssEntries.filter((e): e is { kind: "inline"; css: string } => e.kind === "inline").map((e) => e.css)
+  );
   for (const extra of input.extraStylesheets ?? []) {
-    if (extra.trim()) inlineStyles.push(extra.trim());
+    const trimmed = extra.trim();
+    if (trimmed && !existingInlineSet.has(trimmed)) {
+      orderedCssEntries.push({ kind: "inline", css: trimmed });
+    }
   }
 
   // 2. Helper to store any file (binary or text) into tenant Asset Vault
@@ -487,13 +492,14 @@ export async function importWebsiteFromUrl(
     }
   }
 
-  // 3. Fetch external stylesheets + recursive @import (depth <= 2)
+  // 3. Fetch external & inline stylesheets in EXACT document cascade order (up to 80 sheets, @import depth <= 2)
   const fetchedStylesheets: Array<{ baseUrl: URL; css: string; sourceUrl?: string; filename: string; isInline: boolean }> = [];
   const fetchedCssUrlSet = new Set<string>();
+  let inlineStyleIndex = 0;
 
   async function fetchStylesheetRecursive(cssUrl: URL, depth: number) {
     const key = cssUrl.toString();
-    if (depth > 2 || fetchedCssUrlSet.has(key) || fetchedStylesheets.length >= 20) return;
+    if (depth > 2 || fetchedCssUrlSet.has(key) || fetchedStylesheets.length >= 80) return;
     fetchedCssUrlSet.add(key);
 
     const res = await safeFetchRemote(cssUrl);
@@ -525,38 +531,29 @@ export async function importWebsiteFromUrl(
     });
   }
 
-  for (const sheetUrl of externalStylesheetUrls) {
-    await fetchStylesheetRecursive(sheetUrl, 0);
-  }
-
-  // Also scan inline <style> blocks for @import and url(...)
-  inlineStyles.forEach((cssText, idx) => {
-    const { imports, urls } = extractCssUrls(cssText);
-    for (const u of urls) {
-      const assetUrl = resolveCandidateUrl(u, input.pageUrl);
-      if (assetUrl && !seenExternalUrls.has(assetUrl.toString())) {
-        seenExternalUrls.add(assetUrl.toString());
-        otherResourceUrls.push({ url: assetUrl });
+  for (const entry of orderedCssEntries) {
+    if (fetchedStylesheets.length >= 80) break;
+    if (entry.kind === "external") {
+      await fetchStylesheetRecursive(entry.url, 0);
+    } else {
+      const { imports, urls } = extractCssUrls(entry.css);
+      for (const imp of imports) {
+        const impUrl = resolveCandidateUrl(imp, input.pageUrl);
+        if (impUrl) await fetchStylesheetRecursive(impUrl, 1);
       }
-    }
-    for (const imp of imports) {
-      const impUrl = resolveCandidateUrl(imp, input.pageUrl);
-      if (impUrl && !fetchedCssUrlSet.has(impUrl.toString())) {
-        externalStylesheetUrls.push(impUrl);
+      for (const u of urls) {
+        const assetUrl = resolveCandidateUrl(u, input.pageUrl);
+        if (assetUrl && !seenExternalUrls.has(assetUrl.toString())) {
+          seenExternalUrls.add(assetUrl.toString());
+          otherResourceUrls.push({ url: assetUrl });
+        }
       }
-    }
-    fetchedStylesheets.push({
-      baseUrl: input.pageUrl,
-      css: cssText,
-      filename: `inline-style-${idx + 1}.css`,
-      isInline: true
-    });
-  });
-
-  // Fetch any @import discovered inside inline <style>
-  for (const sheetUrl of externalStylesheetUrls) {
-    if (!fetchedCssUrlSet.has(sheetUrl.toString())) {
-      await fetchStylesheetRecursive(sheetUrl, 1);
+      fetchedStylesheets.push({
+        baseUrl: input.pageUrl,
+        css: entry.css,
+        filename: `inline-style-${++inlineStyleIndex}.css`,
+        isInline: true
+      });
     }
   }
 
@@ -593,13 +590,13 @@ export async function importWebsiteFromUrl(
     );
   }
 
-  // 5. Persist rewritten external & inline CSS stylesheets into Asset Vault
+  // 5. Persist sanitized & URL-rewritten external & inline CSS stylesheets into Asset Vault (in exact cascade order!)
   const rewrittenStylesheets: string[] = [];
   let stylesheetsCount = 0;
   let inlineStylesCount = 0;
 
   for (const sheet of fetchedStylesheets) {
-    const rewrittenCss = rewriteCssAssetUrls(sheet.css, sheet.baseUrl, urlToVaultPath);
+    const rewrittenCss = sanitizeImportedCss(rewriteCssAssetUrls(sheet.css, sheet.baseUrl, urlToVaultPath));
     rewrittenStylesheets.push(rewrittenCss);
     if (sheet.isInline) inlineStylesCount += 1;
     else stylesheetsCount += 1;
@@ -639,6 +636,7 @@ export async function importWebsiteFromUrl(
   }
 
   // 7. Rewrite HTML asset URLs -> local /api/assets/<id> and compile full Design System via Design Intelligence
+  // Keep explicit inline styles only on nodes because all complete CSS stylesheets are linked in exact order via <link rel="stylesheet" href="/api/assets/...">!
   const rewrittenHtml = rewriteHtmlUrls(input.html, input.pageUrl, urlToVaultPath);
   const compiled = compileDesignIntelligence({
     projectId: "import",
@@ -646,6 +644,7 @@ export async function importWebsiteFromUrl(
     stylesheets: rewrittenStylesheets,
     fallbackTitle: input.fallbackTitle ?? input.pageUrl.hostname,
     sourceUrl: input.pageUrl.toString(),
+    preserveOnlyInlineStyles: true,
     observedViewports: input.observedViewports
   });
 
@@ -655,12 +654,10 @@ export async function importWebsiteFromUrl(
   }
   attachAssetRefIdsToNodes(compiled.website.root, vaultPathToRefId);
 
-  // Merge assets, sanitized imported customCss (with rewritten /api/assets/... URLs & @font-face), and provenance
-  const combinedCustomCss = sanitizeImportedCss(rewrittenStylesheets.join("\n"));
+  // Stylesheets are linked directly from Asset Vault (<link rel="stylesheet" href="/api/assets/...">) with ZERO 1.5 MB truncation!
   const websiteWithAssets: WebsiteIR = {
     ...compiled.website,
     assets: assetRefs,
-    customCss: combinedCustomCss || undefined,
     provenance: {
       createdBy: "url-import",
       sourceUrl: input.pageUrl.toString(),
