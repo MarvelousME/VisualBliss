@@ -641,6 +641,16 @@ function StudioWorkspaceContent() {
                       <span>◈ Element Presets</span>
                       <span className="side-pill">{presetsCount > 0 ? presetsCount : "Browse"}</span>
                     </button>
+                    <button
+                      type="button"
+                      className="ai-anim-launch-btn presets-launch-btn"
+                      data-tip="Apply Framework / Engine Usage"
+                      data-tip-desc="Apply React, Next.js, Vue, Angular, Svelte, Three.js, ScrollTrigger, Barba, Locomotive, PixiJS, Lottie, Lenis, MotionPath or Webpack directly to this element"
+                      onClick={() => setIntegrationsOpen(true)}
+                    >
+                      <span>⚡ Frameworks &amp; Engines</span>
+                      <span className="side-pill">{website.integrations.length}</span>
+                    </button>
                     <div className="ai-anim-quick-presets" aria-label="Quick local GSAP presets">
                       {["fade-slide-up", "hero-text-reveal", "hover-scale", "scroll-card-stagger"].map((pid) => {
                         const preset = GSAP_ANIMATION_PRESETS.find((p) => p.id === pid);
@@ -904,6 +914,8 @@ function StudioWorkspaceContent() {
       {integrationsOpen && (
         <IntegrationsDrawer
           website={website}
+          selectedNode={selectedNode}
+          multiSelectedIds={multiSelectedIds}
           onClose={() => setIntegrationsOpen(false)}
           onChange={(next, msg) => {
             setHistory((items) => [...items, structuredClone(website)]);

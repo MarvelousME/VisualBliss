@@ -341,7 +341,7 @@ export const FEATURE_GUIDE_FLOWS: FeatureGuideFlow[] = [
     id: "find-library",
     title: "Element Presets (FreeFrontend), Templates, Components & Integrations",
     category: "Assets & Library",
-    keywords: ["preset", "presets", "freefrontend", "element presets", "css buttons", "hover effects", "template", "templates", "component", "components", "library", "tailwind", "bootstrap", "threejs", "three.js", "framer", "integrations"],
+    keywords: ["preset", "presets", "freefrontend", "element presets", "css buttons", "hover effects", "template", "templates", "component", "components", "library", "tailwind", "bootstrap", "threejs", "three.js", "framer", "integrations", "react", "nextjs", "vue", "angular", "svelte", "scrolltrigger", "barba", "locomotive", "pixijs", "lottie", "webpack", "lenis", "motionpath"],
     steps: [
       {
         id: "lib-1",
