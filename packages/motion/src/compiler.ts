@@ -1,11 +1,17 @@
 import type { MotionKeyframe, MotionSystem, MotionTimeline } from "@visualbliss/shared";
 
 export const EASING_PRESETS = [
+  { id: "none", label: "None / Linear", css: "linear" },
   { id: "linear", label: "Linear", css: "linear" },
   { id: "power1.out", label: "Power1 Out", css: "cubic-bezier(0.25, 0.46, 0.45, 0.94)" },
   { id: "power2.out", label: "Power2 Out", css: "cubic-bezier(0.22, 1, 0.36, 1)" },
+  { id: "power3.out", label: "Power3 Out", css: "cubic-bezier(0.19, 1, 0.22, 1)" },
   { id: "power3.inOut", label: "Power3 InOut", css: "cubic-bezier(0.65, 0, 0.35, 1)" },
+  { id: "power4.out", label: "Power4 Out", css: "cubic-bezier(0.16, 1, 0.3, 1)" },
   { id: "back.out(1.7)", label: "Back Out", css: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
+  { id: "elastic.out(1,0.3)", label: "Elastic Out", css: "cubic-bezier(0.34, 1.65, 0.64, 1)" },
+  { id: "bounce.out", label: "Bounce Out", css: "cubic-bezier(0.34, 1.45, 0.64, 1)" },
+  { id: "circ.out", label: "Circ Out", css: "cubic-bezier(0.08, 0.82, 0.17, 1)" },
   { id: "expo.out", label: "Expo Out", css: "cubic-bezier(0.16, 1, 0.3, 1)" }
 ] as const;
 
@@ -165,25 +171,56 @@ export function compileMotionRuntimeJs(motion: MotionSystem, pageId?: string): s
     });
     el.setAttribute("data-vb-motion-state", "reduced-complete");
   }
-  function runWithGsap(el, tl) {
+  function resolveTargets(tl) {
+    if (tl.targetSelector) {
+      try {
+        var matched = Array.prototype.slice.call(document.querySelectorAll(tl.targetSelector));
+        if (matched.length > 0) return matched;
+      } catch (e) {}
+    }
+    if (tl.targetClass) {
+      var cls = tl.targetClass.replace(/^\\.+/, "");
+      if (cls) {
+        var byClass = Array.prototype.slice.call(document.getElementsByClassName(cls));
+        if (byClass.length > 0) return byClass;
+      }
+    }
+    var single = document.querySelector('[data-vb-id="' + tl.targetNodeId + '"]');
+    return single ? [single] : [];
+  }
+  function runWithGsap(els, tl) {
     var gsap = window.gsap;
     var ST = window.ScrollTrigger;
     if (!gsap) return false;
     if (ST) gsap.registerPlugin(ST);
     var first = tl.keyframes[0] || { properties: {} };
     var last = tl.keyframes[tl.keyframes.length - 1] || { properties: {} };
-    var vars = Object.assign({ duration: tl.durationMs / 1000, delay: tl.delayMs / 1000, ease: tl.easing }, last.properties);
-    if (tl.trigger.type === "scroll" && ST) {
-      vars.scrollTrigger = { trigger: el, start: tl.trigger.start || "top 80%", end: tl.trigger.end || "bottom 20%", scrub: tl.trigger.scrub || false, pin: Boolean(tl.trigger.pin) };
+    var vars = Object.assign({
+      duration: tl.durationMs / 1000,
+      delay: tl.delayMs / 1000,
+      ease: tl.easing,
+      repeat: tl.iterations === -1 ? -1 : Math.max(0, (tl.iterations || 1) - 1),
+      yoyo: Boolean(tl.yoyo)
+    }, last.properties);
+    if (tl.staggerMs && els.length > 1) vars.stagger = tl.staggerMs / 1000;
+    if ((tl.trigger.type === "scroll" || tl.trigger.type === "inView") && ST) {
+      vars.scrollTrigger = { trigger: els[0], start: tl.trigger.start || "top 80%", end: tl.trigger.end || "bottom 20%", scrub: tl.trigger.scrub || false, pin: Boolean(tl.trigger.pin) };
     }
-    gsap.fromTo(el, first.properties, vars);
-    el.setAttribute("data-vb-motion-state", "gsap-active");
+    gsap.fromTo(els, first.properties, vars);
+    els.forEach(function(el){ el.setAttribute("data-vb-motion-state", "gsap-active"); });
     return true;
   }
-  function playWebAnim(el, tl) {
+  function playWebAnim(el, tl, extraDelayMs) {
     var frames = tl.keyframes.map(function(kf){ return Object.assign({ offset: kf.offset }, kf.properties); });
     if (el.animate) {
-      el.animate(frames, { duration: tl.durationMs, delay: tl.delayMs, easing: tl.cssEasing, iterations: tl.iterations === -1 ? Infinity : tl.iterations, fill: "both" });
+      el.animate(frames, {
+        duration: tl.durationMs,
+        delay: tl.delayMs + (extraDelayMs || 0),
+        easing: tl.cssEasing,
+        iterations: tl.iterations === -1 ? Infinity : tl.iterations,
+        direction: tl.yoyo ? "alternate" : "normal",
+        fill: "both"
+      });
     }
     var last = tl.keyframes[tl.keyframes.length - 1];
     if (last && last.properties) { Object.keys(last.properties).forEach(function(k){ el.style[k] = String(last.properties[k]); }); }
@@ -191,30 +228,36 @@ export function compileMotionRuntimeJs(motion: MotionSystem, pageId?: string): s
   }
   function init() {
     cfg.timelines.forEach(function(tl){
-      var el = document.querySelector('[data-vb-id="' + tl.targetNodeId + '"]');
-      if (!el) return;
-      el.setAttribute("data-vb-motion-target", tl.id);
-      if (reduced) { applyFinal(el, tl); return; }
-      if (runWithGsap(el, tl)) return;
-      if (tl.trigger.type === "load") { playWebAnim(el, tl); }
-      else if (tl.trigger.type === "click") { el.addEventListener("click", function(){ playWebAnim(el, tl); }); }
-      else if (tl.trigger.type === "hover") { el.addEventListener("mouseenter", function(){ playWebAnim(el, tl); }); }
-      else if (tl.trigger.type === "scroll" || tl.trigger.type === "inView") {
-        el.setAttribute("data-vb-scroll-trigger", tl.trigger.start || "top 80%");
-        if (typeof IntersectionObserver !== "undefined") {
-          var io = new IntersectionObserver(function(entries){
-            entries.forEach(function(entry){
-              if (entry.isIntersecting) {
-                playWebAnim(el, tl);
-                if (tl.trigger.once !== false) io.unobserve(el);
-              }
-            });
-          }, { threshold: tl.trigger.threshold || 0.1 });
-          io.observe(el);
-        } else {
-          playWebAnim(el, tl);
+      var els = resolveTargets(tl);
+      if (!els.length) return;
+      els.forEach(function(el){
+        var prev = el.getAttribute("data-vb-motion-target");
+        el.setAttribute("data-vb-motion-target", prev ? prev + "," + tl.id : tl.id);
+      });
+      if (reduced) { els.forEach(function(el){ applyFinal(el, tl); }); return; }
+      if (tl.trigger.type !== "hover" && tl.trigger.type !== "click" && runWithGsap(els, tl)) return;
+      els.forEach(function(el, idx){
+        var staggerDelay = (tl.staggerMs || 0) * idx;
+        if (tl.trigger.type === "load") { playWebAnim(el, tl, staggerDelay); }
+        else if (tl.trigger.type === "click") { el.addEventListener("click", function(){ playWebAnim(el, tl, 0); }); }
+        else if (tl.trigger.type === "hover") { el.addEventListener("mouseenter", function(){ playWebAnim(el, tl, 0); }); }
+        else if (tl.trigger.type === "scroll" || tl.trigger.type === "inView") {
+          el.setAttribute("data-vb-scroll-trigger", tl.trigger.start || "top 80%");
+          if (typeof IntersectionObserver !== "undefined") {
+            var io = new IntersectionObserver(function(entries){
+              entries.forEach(function(entry){
+                if (entry.isIntersecting) {
+                  playWebAnim(el, tl, staggerDelay);
+                  if (tl.trigger.once !== false) io.unobserve(el);
+                }
+              });
+            }, { threshold: tl.trigger.threshold || 0.1 });
+            io.observe(el);
+          } else {
+            playWebAnim(el, tl, staggerDelay);
+          }
         }
-      }
+      });
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
@@ -237,21 +280,29 @@ export function initVisualBlissMotion(scope?: HTMLElement | null) {
   gsap.registerPlugin(ScrollTrigger);
   const ctx = gsap.context(() => {
     for (const tl of motionConfig.timelines) {
-      const target = (scope ?? document).querySelector(\`[data-vb-id="\${tl.targetNodeId}"]\`);
-      if (!target) continue;
+      const rootEl = scope ?? document;
+      const targets = tl.targetSelector
+        ? Array.from(rootEl.querySelectorAll(tl.targetSelector))
+        : tl.targetClass
+          ? Array.from(rootEl.getElementsByClassName(tl.targetClass.replace(/^\\.+/, "")))
+          : Array.from(rootEl.querySelectorAll(\`[data-vb-id="\${tl.targetNodeId}"]\`));
+      if (!targets.length) continue;
       const first = tl.keyframes[0]?.properties ?? {};
       const last = tl.keyframes[tl.keyframes.length - 1]?.properties ?? {};
       if (reduced) {
-        if (tl.reducedMotionBehavior !== "skip") gsap.set(target, last);
+        if (tl.reducedMotionBehavior !== "skip") gsap.set(targets, last);
         continue;
       }
-      gsap.fromTo(target, first, {
+      gsap.fromTo(targets, first, {
         ...last,
         duration: tl.durationMs / 1000,
         delay: tl.delayMs / 1000,
         ease: tl.easing,
+        ...(tl.staggerMs && targets.length > 1 ? { stagger: tl.staggerMs / 1000 } : {}),
+        ...(tl.iterations === -1 ? { repeat: -1 } : tl.iterations > 1 ? { repeat: tl.iterations - 1 } : {}),
+        ...(tl.yoyo ? { yoyo: true } : {}),
         ...(tl.trigger.type === "scroll" || tl.trigger.type === "inView"
-          ? { scrollTrigger: { trigger: target, start: tl.trigger.start ?? "top 80%", end: tl.trigger.end ?? "bottom 20%", scrub: tl.trigger.scrub ?? false } }
+          ? { scrollTrigger: { trigger: targets[0], start: tl.trigger.start ?? "top 80%", end: tl.trigger.end ?? "bottom 20%", scrub: tl.trigger.scrub ?? false, pin: Boolean(tl.trigger.pin) } }
           : {})
       });
     }

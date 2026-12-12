@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DEFAULT_GSAP_CONTROLS, GSAP_ANIMATION_PRESETS, buildMotionTimelinesForMapping, compileGsapCodeOutputs, injectGsapControls } from "@visualbliss/motion";
 import { applyIRPatch, collectAllNodes, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
 import AdminConsoleModal from "../components/admin/AdminConsoleModal";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
@@ -10,6 +11,7 @@ import type { EditorActions, StudioEditorMode } from "../components/editors/Edit
 import VisualInspector from "../components/inspector/VisualInspector";
 import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
 import LibraryDrawer from "../components/library/LibraryDrawer";
+import AiAnimationGenerator, { getTimelinesForNode } from "../components/motion/AiAnimationGenerator";
 import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
 import FullPagePreviewModal from "../components/preview/FullPagePreviewModal";
@@ -24,8 +26,10 @@ type ProjectSummary = { id: string; name: string };
 function StudioWorkspaceContent() {
   const { notify, confirm } = useNotifications();
   const [website, setWebsite] = useState<WebsiteIR>(demoWebsite);
-  // Inspector is ONLY visible when an element is explicitly selected
+  // Inspector & AI Animation Generator are ONLY visible when an element is explicitly selected
   const [selected, setSelected] = useState<string>("");
+  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
+  const [animGenOpen, setAnimGenOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [sidebarSection, setSidebarSection] = useState<"projects" | "pages" | "elements" | null>("elements");
   const [motionOpen, setMotionOpen] = useState(false);
@@ -121,6 +125,59 @@ function StudioWorkspaceContent() {
     [selected, pageElements]
   );
   const inspectorVisible = Boolean(selectedNode);
+  const selectedNodeAnimations = useMemo(
+    () => getTimelinesForNode(website.motion.timelines, selectedNode),
+    [website.motion.timelines, selectedNode]
+  );
+
+  useEffect(() => {
+    if (!selected) {
+      setMultiSelectedIds([]);
+      setAnimGenOpen(false);
+    } else {
+      setMultiSelectedIds((prev) => (prev.includes(selected) ? prev : [selected, ...prev]));
+    }
+  }, [selected]);
+
+  function quickLinkPresetToSelected(presetId: string) {
+    if (!selectedNode) return;
+    const preset = GSAP_ANIMATION_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const targetIds = multiSelectedIds.length > 0 ? multiSelectedIds : [selectedNode.id];
+    const targetSelector = targetIds.map((id) => `[data-vb-id="${id}"]`).join(", ");
+    const controls = {
+      ...DEFAULT_GSAP_CONTROLS,
+      trigger: preset.defaultTrigger,
+      repeat: Boolean(preset.defaultRepeat),
+      yoyo: Boolean(preset.defaultYoyo)
+    };
+    const js = injectGsapControls(preset.targetJsTemplate, targetSelector, controls);
+    const code = compileGsapCodeOutputs({
+      name: preset.label,
+      jsCode: js,
+      targetSelector,
+      usesScrollTrigger: controls.trigger === "scroll" || controls.trigger === "inView"
+    });
+    const timelines = buildMotionTimelinesForMapping({
+      name: preset.label,
+      presetId: preset.id,
+      pageId: activePage.id,
+      targetMode: targetIds.length > 1 ? "elements" : "element",
+      targetNodeIds: targetIds,
+      targetSelector,
+      controls,
+      keyframes: preset.keyframes,
+      generatedCode: code.vanilla
+    });
+    for (const tl of timelines) {
+      applyPatch({ op: "upsertMotionTimeline", timeline: tl });
+    }
+    notify({
+      title: `Linked "${preset.label}"`,
+      message: `Added GSAP animation to ${targetIds.length > 1 ? `${targetIds.length} elements` : `#${selectedNode.id}`}.`,
+      severity: "success"
+    });
+  }
 
   const ensurePanelVisible = useCallback((panel: "left" | "right") => {
     if (panel === "left") setLeftOpen(true);
@@ -541,12 +598,67 @@ function StudioWorkspaceContent() {
                   {selectedNode ? (
                     <div className="selected-chip">
                       <span><code>&lt;{selectedNode.tagName || selectedNode.type}&gt;</code> #{selectedNode.id}</span>
-                      <small>Inspector open</small>
+                      <small>{selectedNodeAnimations.length > 0 ? `${selectedNodeAnimations.length} anim` : "Inspector open"}</small>
                     </div>
                   ) : (
-                    <small className="admin-muted">Select an element to open the Inspector.</small>
+                    <small className="admin-muted">Select an element to open the Inspector &amp; AI Animation Generator.</small>
                   )}
                 </div>
+
+                {/* AI Animation Generator — grouped inside Elements & Selection, shown ONLY when an element is selected */}
+                {selectedNode && (
+                  <div className="ai-anim-sidebar-block" data-tour="ai-animation-generator" aria-label="AI Animation Generator">
+                    <div className="grouped-subhead">
+                      <span>✦ AI ANIMATION GENERATOR</span>
+                      <small>{selectedNodeAnimations.length} linked</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="ai-anim-launch-btn"
+                      data-tip="Open AI Animation Generator"
+                      data-tip-desc="Generate or pick GSAP presets & map multiple animations to elements, classes or selectors"
+                      onClick={() => setAnimGenOpen(true)}
+                    >
+                      <span>✦ Open Animation Generator</span>
+                      <span className="side-pill dark">GSAP</span>
+                    </button>
+                    <div className="ai-anim-quick-presets" aria-label="Quick local GSAP presets">
+                      {["fade-slide-up", "hero-text-reveal", "hover-scale", "scroll-card-stagger"].map((pid) => {
+                        const preset = GSAP_ANIMATION_PRESETS.find((p) => p.id === pid);
+                        if (!preset) return null;
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => quickLinkPresetToSelected(pid)}
+                            data-tip={`Quick-link ${preset.label}`}
+                            data-tip-desc="Instantly attach this local GSAP preset to the selected element(s)"
+                          >
+                            + {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedNodeAnimations.length > 0 && (
+                      <div className="ai-anim-linked-mini" aria-label="Linked animations on selected element">
+                        {selectedNodeAnimations.map((tl) => (
+                          <div key={tl.id} className="ai-anim-linked-chip">
+                            <span title={`${tl.name} (${tl.trigger.type})`}>
+                              <strong>{tl.name}</strong> · {tl.trigger.type}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${tl.name}`}
+                              onClick={() => applyPatch({ op: "deleteMotionTimeline", timelineId: tl.id })}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="elements-palette-block">
                   <div className="grouped-subhead">
@@ -838,6 +950,17 @@ function StudioWorkspaceContent() {
         onFinishTour={dismissTour}
         onEnsurePanel={ensurePanelVisible}
       />
+
+      {animGenOpen && selectedNode && (
+        <AiAnimationGenerator
+          website={website}
+          selectedNode={selectedNode}
+          multiSelectedIds={multiSelectedIds}
+          onMultiSelectedChange={setMultiSelectedIds}
+          onPatch={applyPatch}
+          onClose={() => setAnimGenOpen(false)}
+        />
+      )}
 
       {adminOpen && currentUser?.role === "ADMIN" && (
         <AdminConsoleModal

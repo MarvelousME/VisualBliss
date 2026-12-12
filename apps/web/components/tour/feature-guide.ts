@@ -303,22 +303,22 @@ export const FEATURE_GUIDE_FLOWS: FeatureGuideFlow[] = [
   },
   {
     id: "find-motion",
-    title: "Motion Studio & Scroll Animations",
+    title: "AI Animation Generator (GSAP Presets) & Motion Studio",
     category: "Edit",
-    keywords: ["motion", "animation", "animations", "gsap", "scroll", "scrolltrigger", "keyframe", "timeline", "reduced motion"],
+    keywords: ["motion", "animation", "animations", "ai animation", "animation generator", "gsap", "gsapify", "scroll", "scrolltrigger", "keyframe", "timeline", "reduced motion", "presets"],
     steps: [
       {
         id: "mot-1",
-        selector: '[data-tour="inspector"]',
-        title: "Step 1: Select a Target Element",
-        description: "Select the heading, section, or card you want to animate on the canvas or in the Inspector dropdown.",
-        ensureVisible: "right"
+        selector: '[data-tour="elements-group"]',
+        title: "Step 1: Select an Element in Elements & Selection",
+        description: "Select any element on the canvas or under Elements & Selection — the AI Animation Generator automatically appears inside the Elements group with 15 built-in local GSAP presets (plus AI generation when a model is configured) and lets you map multiple animations to elements, classes, or CSS selectors.",
+        ensureVisible: "left"
       },
       {
         id: "mot-2",
         selector: '[data-tour="motion-studio"]',
-        title: "Step 2: Add & Scrub Animation Tracks",
-        description: "Click + Track in Motion Studio to configure load/scroll/hover triggers, duration, keyframes, and prefers-reduced-motion behavior."
+        title: "Step 2: Scrub & Fine-Tune Tracks in Motion Studio",
+        description: "Open Motion Studio at the bottom to scrub, replay, or edit keyframes and prefers-reduced-motion behavior for every linked animation."
       }
     ]
   },
