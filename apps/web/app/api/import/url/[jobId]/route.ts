@@ -59,9 +59,16 @@ export async function GET(request: NextRequest, context: RouteContext) {
           if (data.job.status === "completed" && data.job.result?.pages?.[0]) {
             const firstPage = data.job.result.pages[0];
             const pageUrl = new URL(firstPage.url ?? job.url);
+            const jobBudget = typeof job.budget === "object" && job.budget !== null
+              ? (job.budget as { importScope?: string })
+              : undefined;
+            const importScope = job.mode === "playwright-styling" || jobBudget?.importScope === "styling-and-animations"
+              ? "styling-and-animations"
+              : "full";
             const imported = await importWebsiteFromUrl(principal, {
               pageUrl,
               html: firstPage.html,
+              importScope,
               extraStylesheets: firstPage.stylesheets ?? [],
               observedViewports: {
                 desktop: firstPage.viewports?.desktop?.computedStyles,

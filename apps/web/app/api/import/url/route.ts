@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
   }
 
   const mode = body?.mode === "http" ? "http" : "playwright";
+  const importScope = body?.importScope === "styling-and-animations" ? "styling-and-animations" : "full";
   const authorized = body?.authorized === true;
   const appendToProjectId = typeof body?.appendToProjectId === "string" && body.appendToProjectId.trim()
     ? body.appendToProjectId.trim()
@@ -96,11 +97,11 @@ export async function POST(request: NextRequest) {
         tenantId: principal.tenantId,
         actorId: principal.subject,
         url: url.toString(),
-        mode: "playwright",
+        mode: importScope === "styling-and-animations" ? "playwright-styling" : "playwright",
         status: "queued",
         authorized: true,
         projectId: appendToProjectId ?? null,
-        budget: toJson(budget),
+        budget: toJson({ ...budget, importScope }),
         progress: toJson(initialProgress)
       }
     });
@@ -165,6 +166,7 @@ export async function POST(request: NextRequest) {
     const imported = await importWebsiteFromUrl(principal, {
       pageUrl: response.url,
       html: response.body.toString("utf8"),
+      importScope,
       fallbackTitle: response.url.hostname,
       appendToProjectId
     });

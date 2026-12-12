@@ -97,7 +97,8 @@ export async function appendToProject(
   principal: Principal,
   projectId: string,
   incomingWebsite: WebsiteIR,
-  label = "Resume Wizard append"
+  label = "Resume Wizard append",
+  options?: { stylingOnly?: boolean }
 ) {
   const existing = await prisma.project.findFirst({
     where: { id: projectId, tenantId: principal.tenantId },
@@ -106,7 +107,7 @@ export async function appendToProject(
   if (!existing) return null;
 
   const currentIR = WebsiteIRSchema.parse(existing.ir);
-  const merged = mergeWebsiteIRAppend(currentIR, incomingWebsite);
+  const merged = mergeWebsiteIRAppend(currentIR, incomingWebsite, options);
   const updated = await updateProject(principal, projectId, merged.website, existing.name, label);
   if (!updated) return null;
   return { ...updated, mergeStats: merged };

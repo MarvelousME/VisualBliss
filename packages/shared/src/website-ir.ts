@@ -1113,16 +1113,22 @@ function remapSubtreeIds(
  * motion timelines and integrations) onto an existing WebsiteIR WITHOUT duplicating existing
  * sections, assets, tokens, components, or creating a duplicate project.
  */
-export function mergeWebsiteIRAppend(currentInput: WebsiteIR, incomingInput: WebsiteIR): {
+export function mergeWebsiteIRAppend(
+  currentInput: WebsiteIR,
+  incomingInput: WebsiteIR,
+  options?: { stylingOnly?: boolean }
+): {
   website: WebsiteIR;
   addedNodes: number;
   skippedDuplicates: number;
   addedPages: number;
   addedAssets: number;
   addedTokens: number;
+  addedTimelines: number;
 } {
   const current = WebsiteIRSchema.parse(structuredClone(currentInput));
   const incoming = WebsiteIRSchema.parse(structuredClone(incomingInput));
+  const stylingOnly = Boolean(options?.stylingOnly);
 
   const activeIdx = Math.max(0, current.pages.findIndex((p) => p.id === current.activePageId));
   const activePage = current.pages[activeIdx];
@@ -1139,43 +1145,45 @@ export function mergeWebsiteIRAppend(currentInput: WebsiteIR, incomingInput: Web
   const idMap = new Map<string, string>();
   let addedNodes = 0;
   let skippedDuplicates = 0;
-
-  for (const child of incomingPrimary.root.children) {
-    const fp = nodeContentFingerprint(child);
-    if (existingFingerprints.has(fp)) {
-      skippedDuplicates += 1;
-      continue;
-    }
-    existingFingerprints.add(fp);
-    const remapped = remapSubtreeIds(child, usedIds, idMap, "appended");
-    activePage.root.children.push(remapped);
-    addedNodes += 1;
-  }
-
-  // Append any additional pages from incoming that don't already exist by route
-  const existingRoutes = new Set(current.pages.map((p) => p.route));
-  const existingPageIds = new Set(current.pages.map((p) => p.id));
   let addedPages = 0;
 
-  for (const incPage of incoming.pages) {
-    if (incPage.id === incomingPrimary.id) continue;
-    if (existingRoutes.has(incPage.route)) {
-      skippedDuplicates += 1;
-      continue;
+  if (!stylingOnly) {
+    for (const child of incomingPrimary.root.children) {
+      const fp = nodeContentFingerprint(child);
+      if (existingFingerprints.has(fp)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      existingFingerprints.add(fp);
+      const remapped = remapSubtreeIds(child, usedIds, idMap, "appended");
+      activePage.root.children.push(remapped);
+      addedNodes += 1;
     }
-    let pageId = incPage.id;
-    let counter = 1;
-    while (existingPageIds.has(pageId)) pageId = `${incPage.id}-${++counter}`;
-    existingPageIds.add(pageId);
-    existingRoutes.add(incPage.route);
-    const remappedRoot = remapSubtreeIds(incPage.root, usedIds, idMap, pageId);
-    current.pages.push({
-      ...incPage,
-      id: pageId,
-      isHome: false,
-      root: remappedRoot
-    });
-    addedPages += 1;
+
+    // Append any additional pages from incoming that don't already exist by route
+    const existingRoutes = new Set(current.pages.map((p) => p.route));
+    const existingPageIds = new Set(current.pages.map((p) => p.id));
+
+    for (const incPage of incoming.pages) {
+      if (incPage.id === incomingPrimary.id) continue;
+      if (existingRoutes.has(incPage.route)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      let pageId = incPage.id;
+      let counter = 1;
+      while (existingPageIds.has(pageId)) pageId = `${incPage.id}-${++counter}`;
+      existingPageIds.add(pageId);
+      existingRoutes.add(incPage.route);
+      const remappedRoot = remapSubtreeIds(incPage.root, usedIds, idMap, pageId);
+      current.pages.push({
+        ...incPage,
+        id: pageId,
+        isHome: false,
+        root: remappedRoot
+      });
+      addedPages += 1;
+    }
   }
 
   // Deduplicate & merge assets
@@ -1230,6 +1238,32 @@ export function mergeWebsiteIRAppend(currentInput: WebsiteIR, incomingInput: Web
     current.integrations.push(integ);
   }
 
+  // Deduplicate & merge motion timelines, retargeting to valid nodes on the active page
+  const fallbackTargetNodeId = activePage.root.children[0]?.id ?? activePage.root.id;
+  const existingTimelineKeys = new Set(
+    current.motion.timelines.map((t) => `${t.name.toLowerCase()}::${t.trigger.type}`)
+  );
+  const existingTimelineIds = new Set(current.motion.timelines.map((t) => t.id));
+  let addedTimelines = 0;
+  for (const tl of incoming.motion.timelines) {
+    const dedupKey = `${tl.name.toLowerCase()}::${tl.trigger.type}`;
+    if (existingTimelineKeys.has(dedupKey)) continue;
+    existingTimelineKeys.add(dedupKey);
+    let tlId = tl.id;
+    let c = 1;
+    while (existingTimelineIds.has(tlId)) tlId = `${tl.id}-${++c}`;
+    existingTimelineIds.add(tlId);
+    const mappedTarget = idMap.get(tl.targetNodeId);
+    const targetNodeId = mappedTarget ?? (usedIds.has(tl.targetNodeId) ? tl.targetNodeId : fallbackTargetNodeId);
+    current.motion.timelines.push({
+      ...tl,
+      id: tlId,
+      targetNodeId,
+      pageId: activePage.id
+    });
+    addedTimelines += 1;
+  }
+
   // Append customCss if present and not already included
   if (incoming.customCss && (!current.customCss || !current.customCss.includes(incoming.customCss.slice(0, 120)))) {
     current.customCss = [current.customCss, incoming.customCss].filter(Boolean).join("\n").slice(0, 1_500_000);
@@ -1242,6 +1276,7 @@ export function mergeWebsiteIRAppend(currentInput: WebsiteIR, incomingInput: Web
     skippedDuplicates,
     addedPages,
     addedAssets,
-    addedTokens
+    addedTokens,
+    addedTimelines
   };
 }

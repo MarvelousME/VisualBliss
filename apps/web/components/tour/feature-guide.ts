@@ -120,6 +120,34 @@ export const FEATURE_GUIDE_FLOWS: FeatureGuideFlow[] = [
     ]
   },
   {
+    id: "find-import-styling",
+    title: "Import Styling & Animations from URL (Design System, CSS, JS, Snippets & *.* Files)",
+    category: "Create",
+    keywords: ["import styling", "styling", "animations", "design system", "css", "js", "snippets", "inline code", "keyframes", "script", "link", "extract styles"],
+    steps: [
+      {
+        id: "sty-1",
+        selector: '[data-tour="new-project"]',
+        title: "Step 1: Open Adaptive Wizard (or Resume Wizard to Apply onto Active Project)",
+        description: "Click New project (or Resume Wizard to keep your current pages) and choose 'Import Styling & Animations' to pull Design System tokens, CSS, JS, inline code, snippets, animations & all *.* referenced files from any authorized URL.",
+        ensureVisible: "left"
+      },
+      {
+        id: "sty-2",
+        selector: '[data-tour="assets"]',
+        title: "Step 2: Browse Downloaded CSS, JS, Snippets & *.* Assets",
+        description: "All downloaded <link> & <script> files, inline styles/scripts, extracted code snippets, fonts, and media are stored in the Asset Vault.",
+        ensureVisible: "left"
+      },
+      {
+        id: "sty-3",
+        selector: '[data-tour="motion-studio"]',
+        title: "Step 3: Scrub Extracted Animations in Motion Studio",
+        description: "Imported CSS @keyframes, AOS, and JS animations automatically load into Motion Studio tracks so you can inspect and customize them."
+      }
+    ]
+  },
+  {
     id: "find-import-zip",
     title: "Import Website from ZIP Archive",
     category: "Create",

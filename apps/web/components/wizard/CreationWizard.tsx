@@ -81,7 +81,7 @@ export default function CreationWizard({
       update({ status: "error", error: "Enter a prompt describing the website you want to build" });
       return;
     }
-    if (state.branch === "url") {
+    if (state.branch === "url" || state.branch === "styling") {
       if (!state.sourceUrl.trim()) {
         update({ status: "error", error: "Enter a public HTTP(S) URL" });
         return;
@@ -192,12 +192,39 @@ export default function CreationWizard({
         return;
       }
 
-      if (state.branch === "url") {
+      if (state.branch === "url" || state.branch === "styling") {
         if (!state.sourceUrl.trim()) throw new Error("Enter a public HTTP(S) URL");
         if (!state.urlAuthorized) throw new Error("Confirm you are authorized to capture this website");
-        update({ progressMessage: "Capturing full page, CSS, inline styles, JS, media, fonts & design system..." });
+
+        const isStylingBranch = state.branch === "styling";
+        const importScope = isStylingBranch ? "styling-and-animations" : "full";
+        update({
+          progressMessage: isStylingBranch
+            ? "Retrieving Design System, CSS, JS, inline code, snippets, animations & all *.* referenced files from <link> and <script> tags..."
+            : "Capturing full page, CSS, inline styles, JS, media, fonts & design system..."
+        });
 
         const appendTarget = isAppendMode && currentProjectId ? currentProjectId : undefined;
+        const formatImportDetail = (
+          summary: {
+            totalAssetsCopied?: number;
+            designTokensCount?: number;
+            animationsExtracted?: number;
+            codeSnippetsCount?: number;
+            fileExtensionsFound?: string[];
+          } | undefined,
+          site: WebsiteIR
+        ) => {
+          const assetsN = summary?.totalAssetsCopied ?? site.assets.length;
+          const tokensN = summary?.designTokensCount ?? site.tokens.length;
+          const animsN = summary?.animationsExtracted ?? site.motion.timelines.length;
+          const snippetsN = summary?.codeSnippetsCount ?? 0;
+          if (isStylingBranch) {
+            return ` (${assetsN} files, ${tokensN} design tokens, ${animsN} animations, ${snippetsN} code snippets)`;
+          }
+          return ` (${assetsN} assets, ${tokensN} design tokens${animsN > 0 ? `, ${animsN} animations` : ""})`;
+        };
+
         // Prefer full Playwright capture worker when available; fall back seamlessly to deep HTTP+Asset+Design-System import
         const pwRes = await fetch("/api/import/url", {
           method: "POST",
@@ -207,6 +234,7 @@ export default function CreationWizard({
             url: state.sourceUrl.trim(),
             authorized: true,
             mode: "playwright",
+            importScope,
             budget: { maxPages: 1 },
             ...(appendTarget ? { appendToProjectId: appendTarget } : {})
           })
@@ -215,7 +243,12 @@ export default function CreationWizard({
 
         if (pwRes.ok && pwData?.jobId) {
           const jobId = String(pwData.jobId);
-          update({ urlJobId: jobId, progressMessage: "Browser capture running: extracting DOM, computed styles, CSS, JS & all assets..." });
+          update({
+            urlJobId: jobId,
+            progressMessage: isStylingBranch
+              ? "Browser capture running: extracting Design System, CSS, JS, inline code, snippets, animations & *.* assets..."
+              : "Browser capture running: extracting DOM, computed styles, CSS, JS & all assets..."
+          });
           for (let attempt = 0; attempt < 300; attempt += 1) {
             if (controller.signal.aborted) throw Object.assign(new Error("Cancelled"), { name: "AbortError" });
             await new Promise((r) => setTimeout(r, 1000));
@@ -233,20 +266,20 @@ export default function CreationWizard({
                 site = projData?.project?.ir as WebsiteIR | undefined;
               }
               if (site) {
-                const summary = pollData.summary as { totalAssetsCopied?: number; designTokensCount?: number } | undefined;
-                const detail = summary
-                  ? ` (${summary.totalAssetsCopied ?? site.assets.length} assets, ${summary.designTokensCount ?? site.tokens.length} design tokens)`
-                  : ` (${site.assets.length} assets, ${site.tokens.length} design tokens)`;
+                const detail = formatImportDetail(pollData.summary, site);
+                const verb = isStylingBranch ? "Imported Styling & Animations from" : "Imported";
                 clearDraft();
                 if (isAppendMode && currentWebsite && !currentProjectId) {
-                  const merged = mergeWebsiteIRAppend(currentWebsite, site);
-                  onProjectCreated(null, merged.website, `Appended ${state.sourceUrl}${detail}`, true);
+                  const merged = mergeWebsiteIRAppend(currentWebsite, site, { stylingOnly: isStylingBranch });
+                  onProjectCreated(null, merged.website, `Applied ${isStylingBranch ? "Styling & Animations from " : ""}${state.sourceUrl}${detail}`, true);
                   return;
                 }
                 onProjectCreated(
                   pollData.job.projectId,
                   site,
-                  isAppendMode ? `Appended ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}` : `Imported ${state.sourceUrl}${detail}`,
+                  isAppendMode
+                    ? `${isStylingBranch ? "Applied Styling & Animations from" : "Appended"} ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}`
+                    : `${verb} ${state.sourceUrl}${detail}`,
                   isAppendMode
                 );
                 return;
@@ -258,8 +291,12 @@ export default function CreationWizard({
           }
         }
 
-        // Deep HTTP URL import (fetches HTML, all external/inline CSS, JS, images, fonts, SVGs, media & compiles Design System)
-        update({ progressMessage: "Downloading HTML, CSS, inline styles, JS, fonts, images & compiling Design System..." });
+        // Deep HTTP URL import (fetches HTML, all external/inline CSS, JS, inline snippets, animations, fonts, media & *.* files)
+        update({
+          progressMessage: isStylingBranch
+            ? "Downloading CSS, JS, inline code, snippets, animations, Design System & *.* files from <link> and <script> tags..."
+            : "Downloading HTML, CSS, inline styles, JS, fonts, images & compiling Design System..."
+        });
         const res = await fetch("/api/import/url", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -268,25 +305,26 @@ export default function CreationWizard({
             url: state.sourceUrl.trim(),
             authorized: true,
             mode: "http",
+            importScope,
             ...(appendTarget ? { appendToProjectId: appendTarget } : {})
           })
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "URL import failed");
-        const summary = data.summary as { totalAssetsCopied?: number; designTokensCount?: number } | undefined;
-        const detail = summary
-          ? ` (${summary.totalAssetsCopied ?? 0} assets copied, ${summary.designTokensCount ?? 0} design tokens)`
-          : "";
+        const detail = formatImportDetail(data.summary, data.website);
+        const verb = isStylingBranch ? "Imported Styling & Animations from" : "Imported";
         clearDraft();
         if (isAppendMode && currentWebsite && !currentProjectId) {
-          const merged = mergeWebsiteIRAppend(currentWebsite, data.website);
-          onProjectCreated(null, merged.website, `Appended ${state.sourceUrl}${detail}`, true);
+          const merged = mergeWebsiteIRAppend(currentWebsite, data.website, { stylingOnly: isStylingBranch });
+          onProjectCreated(null, merged.website, `Applied ${isStylingBranch ? "Styling & Animations from " : ""}${state.sourceUrl}${detail}`, true);
           return;
         }
         onProjectCreated(
           data.id,
           data.website,
-          isAppendMode ? `Appended ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}` : `Imported ${state.sourceUrl}${detail}`,
+          isAppendMode
+            ? `${isStylingBranch ? "Applied Styling & Animations from" : "Appended"} ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}`
+            : `${verb} ${state.sourceUrl}${detail}`,
           isAppendMode
         );
         return;
@@ -355,6 +393,7 @@ export default function CreationWizard({
     { id: "manual", label: "Manual", desc: "Start from a clean canonical IR v2 scaffold" },
     { id: "ai", label: "AI Agents", desc: "Generate structured pages via configured AI provider" },
     { id: "url", label: "Import URL", desc: "Capture an authorized public website safely" },
+    { id: "styling", label: "Import Styling & Animations", desc: "Extract Design System, CSS, JS, inline snippets, animations & *.* linked files from URL" },
     { id: "zip", label: "Import ZIP", desc: "Reconstruct static, React, Next.js or WordPress archives" },
     { id: "design", label: "Figma Design", desc: figmaEnabled ? "Import Figma frames and tokens" : "Connect Figma OAuth (VB-R15) to unlock", disabled: !figmaEnabled }
   ];
@@ -415,12 +454,29 @@ export default function CreationWizard({
               />
             </label>
           )}
-          {state.branch === "url" && (
+          {(state.branch === "url" || state.branch === "styling") && (
             <>
+              {state.branch === "styling" && (
+                <div className="wizard-scope-box">
+                  <strong>Styling, Animations &amp; Asset Extraction Scope</strong>
+                  <p>
+                    Downloads every referenced asset from <code>&lt;link&gt;</code> &amp; <code>&lt;script&gt;</code> tags plus CSS/JS references (<code>*.*</code>: CSS, JS, fonts, images, SVGs, Lottie JSON, media, WASM, GLB, manifests), extracts the full Design System tokens, captures inline CSS/JS &amp; code snippets, and imports CSS <code>@keyframes</code> / JS animations into Motion Studio.
+                    {isAppendMode ? " Existing pages and content in your active project are preserved." : ""}
+                  </p>
+                  <div className="wizard-scope-chips">
+                    <span>Design System</span>
+                    <span>CSS &amp; @import</span>
+                    <span>JS &amp; Modules</span>
+                    <span>Inline Code &amp; Snippets</span>
+                    <span>@keyframes &amp; Motion</span>
+                    <span>All *.* &lt;link&gt;/&lt;script&gt; Files</span>
+                  </div>
+                </div>
+              )}
               <label>
-                PUBLIC SOURCE URL
+                {state.branch === "styling" ? "SOURCE URL FOR STYLING & ANIMATIONS" : "PUBLIC SOURCE URL"}
                 <input
-                  aria-label="Source website URL"
+                  aria-label={state.branch === "styling" ? "Styling and animations source URL" : "Source website URL"}
                   placeholder="https://example.com"
                   value={state.sourceUrl}
                   onChange={(e) => update({ sourceUrl: e.target.value })}
@@ -475,7 +531,13 @@ export default function CreationWizard({
             disabled={state.status === "running" || !isBranchEnabled(state.branch, figmaEnabled)}
             onClick={() => void executeBranch()}
           >
-            {state.status === "running" ? "Working..." : isAppendMode ? "Append to project" : "Create project"}
+            {state.status === "running"
+              ? "Working..."
+              : state.branch === "styling"
+                ? (isAppendMode ? "Import Styling & Animations" : "Import Styling Kit")
+                : isAppendMode
+                  ? "Append to project"
+                  : "Create project"}
           </button>
         </div>
       </div>

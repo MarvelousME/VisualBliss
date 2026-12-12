@@ -35,9 +35,19 @@ describe("VB-R11 Adaptive creation wizard resumable state & branch gating", () =
     expect(isBranchEnabled("manual", false)).toBe(true);
     expect(isBranchEnabled("ai", false)).toBe(true);
     expect(isBranchEnabled("url", false)).toBe(true);
+    expect(isBranchEnabled("styling", false)).toBe(true);
     expect(isBranchEnabled("zip", false)).toBe(true);
     expect(isBranchEnabled("design", false)).toBe(false);
     expect(isBranchEnabled("design", true)).toBe(true);
+
+    const stylingDraft = serializeWizardState({
+      ...createInitialWizardState("styling"),
+      sourceUrl: "https://styles.example.org",
+      urlAuthorized: true
+    });
+    const restoredStyling = restoreWizardState(stylingDraft);
+    expect(restoredStyling.branch).toBe("styling");
+    expect(restoredStyling.sourceUrl).toBe("https://styles.example.org");
   });
 
   it("falls back safely on corrupted persisted draft JSON", () => {
@@ -81,5 +91,32 @@ describe("VB-R11 Adaptive creation wizard resumable state & branch gating", () =
     expect(secondMerge.addedAssets).toBe(0);
     expect(secondMerge.addedTokens).toBe(0);
     expect(secondMerge.website.root.children).toHaveLength(2);
+
+    // Styling-only merge preserves existing DOM nodes while merging assets, tokens & motion timelines
+    const styleKit = createBlankWebsite("Style Kit", true);
+    styleKit.tokens.push({ id: "t-style", name: "brand", value: "#ff5500", category: "color", cssVar: "--brand", mode: "observed" });
+    styleKit.assets.push({ id: "a-css", vaultAssetId: "vault-css", kind: "stylesheet", mimeType: "text/css", filename: "theme.css" });
+    styleKit.motion.timelines.push({
+      id: "tl-fade",
+      name: "@keyframes fadeIn",
+      targetNodeId: "non-existent-node",
+      trigger: { type: "load", once: true },
+      durationMs: 500,
+      delayMs: 0,
+      easing: "ease-out",
+      iterations: 1,
+      keyframes: [
+        { offset: 0, properties: { opacity: 0 } },
+        { offset: 1, properties: { opacity: 1 } }
+      ],
+      reducedMotionBehavior: "instantEnd"
+    });
+    const styleMerge = mergeWebsiteIRAppend(base, styleKit, { stylingOnly: true });
+    expect(styleMerge.addedNodes).toBe(0);
+    expect(styleMerge.website.root.children).toHaveLength(base.root.children.length);
+    expect(styleMerge.addedAssets).toBe(1);
+    expect(styleMerge.addedTokens).toBe(1);
+    expect(styleMerge.addedTimelines).toBe(1);
+    expect(styleMerge.website.motion.timelines[0]?.targetNodeId).toBe(base.root.children[0]?.id);
   });
 });

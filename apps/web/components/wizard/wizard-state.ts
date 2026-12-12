@@ -1,4 +1,4 @@
-export type WizardBranch = "manual" | "ai" | "url" | "zip" | "design";
+export type WizardBranch = "manual" | "ai" | "url" | "styling" | "zip" | "design";
 export type WizardStatus = "idle" | "running" | "completed" | "cancelled" | "error";
 
 export interface WizardDraftState {
@@ -43,7 +43,7 @@ export function restoreWizardState(raw: string | null): WizardDraftState {
   if (!raw) return createInitialWizardState();
   try {
     const parsed = JSON.parse(raw) as Partial<WizardDraftState>;
-    const validBranches: WizardBranch[] = ["manual", "ai", "url", "zip", "design"];
+    const validBranches: WizardBranch[] = ["manual", "ai", "url", "styling", "zip", "design"];
     const branch = parsed.branch && validBranches.includes(parsed.branch) ? parsed.branch : "manual";
     return {
       ...createInitialWizardState(branch),
