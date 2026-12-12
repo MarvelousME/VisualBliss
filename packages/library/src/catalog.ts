@@ -211,7 +211,9 @@ export function insertLibraryEntryIntoWebsite(
   // Merge required asset dependencies cleanly (deduplicating by contentHash or ID)
   const assetIdMap = new Map<string, string>();
   const existingAssetIds = new Set(website.assets.map((a) => a.id));
-  for (const asset of entry.assets) {
+  const entryAssets = Array.isArray(entry.assets) ? entry.assets : [];
+  const entryVariants = Array.isArray(entry.variants) ? entry.variants : [];
+  for (const asset of entryAssets) {
     const byHash = asset.contentHash
       ? website.assets.find((a) => a.contentHash === asset.contentHash)
       : undefined;
@@ -238,8 +240,8 @@ export function insertLibraryEntryIntoWebsite(
       category: entry.category,
       description: entry.description,
       root: structuredClone(entry.root),
-      variants: entry.variants,
-      assetRefIds: entry.assets.map((a) => assetIdMap.get(a.id) ?? a.id)
+      variants: entryVariants,
+      assetRefIds: entryAssets.map((a) => assetIdMap.get(a.id) ?? a.id)
     };
     ops.push({ op: "upsertComponent", component: compDef });
   }
@@ -249,7 +251,7 @@ export function insertLibraryEntryIntoWebsite(
 
   // Apply variant overrides if selected
   if (options?.variantId) {
-    const variant = entry.variants.find((v) => v.id === options.variantId);
+    const variant = entryVariants.find((v) => v.id === options.variantId);
     if (variant?.propsOverride) {
       remappedRoot.props = { ...remappedRoot.props, ...variant.propsOverride };
     }

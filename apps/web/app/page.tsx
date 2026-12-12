@@ -1,6 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { defaultIntegrationRegistry } from "@visualbliss/integrations";
+import {
+  ANIMATED_PAGE_TRANSITIONS,
+  BUILTIN_LIBRARY_ENTRIES,
+  FREE_UI_CONTROL_LIBRARIES,
+  FREE_WEBPAGE_LAYOUTS,
+  applyPageTransitionToWebsite,
+  applyWebpageLayoutToWebsite,
+  insertLibraryEntryIntoWebsite,
+  type LibraryEntry
+} from "@visualbliss/library";
 import { DEFAULT_GSAP_CONTROLS, GSAP_ANIMATION_PRESETS, buildMotionTimelinesForMapping, compileGsapCodeOutputs, injectGsapControls } from "@visualbliss/motion";
 import { applyIRPatch, collectAllNodes, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
 import AdminConsoleModal from "../components/admin/AdminConsoleModal";
@@ -8,10 +20,17 @@ import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
 import CreationWizard from "../components/wizard/CreationWizard";
 import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
+import {
+  findParentAndIndex,
+  isDescendantNode,
+  writeDragPayload,
+  type ExternalDropLocation,
+  type VisualBlissDragPayload
+} from "../components/editors/canvas-dnd";
 import VisualInspector from "../components/inspector/VisualInspector";
 import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
 import ElementPresetsDrawer from "../components/library/ElementPresetsDrawer";
-import LibraryDrawer from "../components/library/LibraryDrawer";
+import LibraryDrawer, { type LibraryDrawerTab } from "../components/library/LibraryDrawer";
 import AiAnimationGenerator, { getTimelinesForNode } from "../components/motion/AiAnimationGenerator";
 import MotionStudio from "../components/motion/MotionStudio";
 import PageManager from "../components/pages/PageManager";
@@ -54,7 +73,8 @@ function StudioWorkspaceContent() {
   const [wizardMode, setWizardMode] = useState<"new" | "append">("new");
   const [wizardFreshStart, setWizardFreshStart] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
-  const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
+  const [libraryKind, setLibraryKind] = useState<LibraryDrawerTab | null>(null);
+  const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [presetsCount, setPresetsCount] = useState<number>(0);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
@@ -198,16 +218,8 @@ function StudioWorkspaceContent() {
     }
   }, [activePage]);
 
-  function insertElementFromPalette(tool: string) {
-    if (tool === "Select") {
-      const first = activePage.root.children[0]?.children[0]?.id ?? activePage.root.children[0]?.id ?? activePage.root.id;
-      setSelected(first);
-      return;
-    }
-    const id = `${tool.toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
-    const targetParentId = selectedNode && ["root", "section", "container", "form", "nav", "list"].includes(selectedNode.type)
-      ? selectedNode.id
-      : activePage.root.id;
+  function buildPaletteNode(tool: string): WebsiteNode | null {
+    const id = `${tool.toLowerCase()}-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 5)}`;
     const nodeTemplates: Record<string, WebsiteNode> = {
       Section: { id, type: "section", tagName: "section", name: "Section", props: {}, styles: { base: { padding: "48px 6%" } }, children: [] },
       Container: { id, type: "container", tagName: "div", name: "Container", props: {}, styles: { base: { display: "flex", gap: "16px", padding: "20px" } }, children: [] },
@@ -216,12 +228,99 @@ function StudioWorkspaceContent() {
       Button: { id, type: "button", tagName: "button", name: "Button", props: { text: "Call to action" }, styles: { base: { padding: "12px 22px", borderRadius: "8px", background: "#18201B", color: "#fff" } }, children: [] },
       Form: { id, type: "form", tagName: "form", name: "Form", props: {}, styles: { base: { display: "grid", gap: "10px", maxWidth: "420px" } }, children: [] }
     };
-    const newNode = nodeTemplates[tool];
+    return nodeTemplates[tool] ?? null;
+  }
+
+  function insertElementFromPalette(tool: string, explicitLocation?: { parentId: string; index?: number }) {
+    if (tool === "Select") {
+      const first = activePage.root.children[0]?.children[0]?.id ?? activePage.root.children[0]?.id ?? activePage.root.id;
+      setSelected(first);
+      return;
+    }
+    const newNode = buildPaletteNode(tool);
     if (!newNode) return;
-    applyPatch({ op: "insertNode", pageId: activePage.id, parentId: targetParentId, node: newNode });
-    setSelected(id);
+    const targetParentId = explicitLocation?.parentId ?? (
+      selectedNode && ["root", "section", "container", "form", "nav", "list"].includes(selectedNode.type)
+        ? selectedNode.id
+        : activePage.root.id
+    );
+    applyPatch({
+      op: "insertNode",
+      pageId: activePage.id,
+      parentId: targetParentId,
+      index: explicitLocation?.index,
+      node: newNode
+    });
+    setSelected(newNode.id);
     setNotice(`Added ${tool} element`);
   }
+
+  const handleCanvasDropExternal = useCallback(
+    (payload: VisualBlissDragPayload, location: ExternalDropLocation) => {
+      if (payload.kind === "palette") {
+        insertElementFromPalette(payload.tool, { parentId: location.parentId, index: location.index });
+        return;
+      }
+      if (payload.kind === "ui-control") {
+        const lib = FREE_UI_CONTROL_LIBRARIES.find((l) => l.id === payload.libraryId);
+        const ctrl = lib?.controls.find((c) => c.id === payload.controlId);
+        if (!lib || !ctrl) return;
+        let baseSite = website;
+        try {
+          if (!baseSite.integrations.some((i) => i.id === lib.id && i.enabled)) {
+            baseSite = defaultIntegrationRegistry.enableOnWebsite(baseSite, lib.id);
+          }
+        } catch {
+          // ignore
+        }
+        const entry: LibraryEntry = {
+          id: ctrl.id,
+          kind: "component",
+          name: ctrl.name,
+          category: ctrl.category,
+          description: ctrl.description,
+          tags: [lib.id],
+          root: ctrl.node,
+          variants: [],
+          assets: []
+        };
+        const inserted = insertLibraryEntryIntoWebsite(baseSite, entry, { parentId: location.parentId });
+        setHistory((items) => [...items, structuredClone(website)]);
+        setFuture([]);
+        setWebsite(inserted.website);
+        setSelected(inserted.insertedRootId);
+        setNotice(`Dropped ${lib.name} "${ctrl.name}" onto canvas`);
+        return;
+      }
+      if (payload.kind === "layout") {
+        const res = applyWebpageLayoutToWebsite(website, payload.layoutId, "append");
+        setHistory((items) => [...items, structuredClone(website)]);
+        setFuture([]);
+        setWebsite(res.website);
+        setNotice(`Dropped layout "${res.layout.name}" onto page`);
+        return;
+      }
+      if (payload.kind === "transition") {
+        const res = applyPageTransitionToWebsite(website, payload.transitionId);
+        setHistory((items) => [...items, structuredClone(website)]);
+        setFuture([]);
+        setWebsite(res.website);
+        setNotice(`Applied page transition "${res.transition.name}"`);
+        return;
+      }
+      if (payload.kind === "library-entry") {
+        const entry = BUILTIN_LIBRARY_ENTRIES.find((e) => e.id === payload.entryId);
+        if (!entry) return;
+        const inserted = insertLibraryEntryIntoWebsite(website, entry, { parentId: location.parentId });
+        setHistory((items) => [...items, structuredClone(website)]);
+        setFuture([]);
+        setWebsite(inserted.website);
+        setSelected(inserted.insertedRootId);
+        setNotice(`Dropped "${entry.name}" onto canvas`);
+      }
+    },
+    [website, activePage, selectedNode]
+  );
 
   function dismissTour() {
     if (typeof window !== "undefined") {
@@ -692,22 +791,85 @@ function StudioWorkspaceContent() {
                 <div className="elements-palette-block">
                   <div className="grouped-subhead">
                     <span>ELEMENTS</span>
-                    <small>Click or drag</small>
+                    <small>Drag onto canvas</small>
                   </div>
                   <div className="elements-grid">
                     {tools.map((tool) => (
                       <button
                         key={tool}
                         type="button"
-                        draggable
+                        draggable={tool !== "Select"}
+                        data-testid={`palette-tool-${tool.toLowerCase()}`}
                         data-tip={tool === "Select" ? "Select Element" : `Add ${tool}`}
-                        data-tip-desc={tool === "Select" ? "Select an element to inspect" : `Click to append a ${tool} or drag onto canvas`}
+                        data-tip-desc={tool === "Select" ? "Select an element to inspect" : `Click to append a ${tool} or drag straight onto any canvas container`}
                         onClick={() => insertElementFromPalette(tool)}
-                        onDragStart={(event) => event.dataTransfer.setData("text/plain", tool)}
+                        onDragStart={(event) => writeDragPayload(event.dataTransfer, { kind: "palette", tool })}
                       >
-                        {tool}
+                        {tool !== "Select" ? `⋮⋮ ${tool}` : tool}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Draggable Page Elements Layer List (Drag & Drop Reorder) */}
+                <div className="elements-palette-block" data-testid="draggable-elements-layers">
+                  <div className="grouped-subhead">
+                    <span>DRAG &amp; DROP LAYERS</span>
+                    <small>{Math.max(0, pageElements.length - 1)} items</small>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 170, overflowY: "auto" }}>
+                    {pageElements.filter((n) => n.id !== activePage.root.id).map((n) => {
+                      const isSel = n.id === selected;
+                      return (
+                        <div
+                          key={n.id}
+                          draggable
+                          data-testid={`layer-item-${n.id}`}
+                          onClick={() => setSelected(n.id)}
+                          onDragStart={(e) => {
+                            setDraggedLayerId(n.id);
+                            writeDragPayload(e.dataTransfer, { kind: "node", nodeId: n.id });
+                          }}
+                          onDragEnd={() => setDraggedLayerId(null)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const sourceId = draggedLayerId;
+                            setDraggedLayerId(null);
+                            if (!sourceId || sourceId === n.id) return;
+                            if (isDescendantNode(activePage.root, sourceId, n.id)) return;
+                            const rel = findParentAndIndex(activePage.root, n.id);
+                            if (!rel) return;
+                            applyPatch({
+                              op: "moveNode",
+                              pageId: activePage.id,
+                              nodeId: sourceId,
+                              newParentId: rel.parent.id,
+                              index: rel.index
+                            });
+                            setSelected(sourceId);
+                            setNotice(`Moved #${sourceId} before #${n.id}`);
+                          }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 6,
+                            padding: "5px 8px",
+                            borderRadius: 7,
+                            fontSize: 11,
+                            cursor: "grab",
+                            background: isSel ? "rgba(184, 207, 102, 0.2)" : "rgba(255,255,255,0.04)",
+                            border: isSel ? "1px solid rgba(184, 207, 102, 0.55)" : "1px solid rgba(255,255,255,0.08)"
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            ⋮⋮ <strong>{n.name || n.type}</strong> <code style={{ opacity: 0.7 }}>#{n.id}</code>
+                          </span>
+                          <span style={{ fontSize: 10, opacity: 0.65 }}>{n.tagName || n.type}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -716,9 +878,17 @@ function StudioWorkspaceContent() {
 
           <p className="sidebar-label">LIBRARY &amp; VAULT</p>
           <div className="admin-side-group" data-tour="libraries">
-            <button className="admin-side-item" data-tip="Templates Library" data-tip-desc="Insert curated sections and page starters" onClick={() => setLibraryKind("section")}>
-              <span className="side-item-label"><i>⊞</i> Templates</span>
-              <span className="side-pill">Browse</span>
+            <button className="admin-side-item" data-testid="side-btn-layouts" data-tip="15 Free Webpage Layouts" data-tip-desc="Replace or append 15 free MIT responsive multi-section webpage layouts (click or drag)" onClick={() => setLibraryKind("layouts")}>
+              <span className="side-item-label"><i>⊞</i> Webpage Layouts</span>
+              <span className="side-pill accent">{FREE_WEBPAGE_LAYOUTS.length}</span>
+            </button>
+            <button className="admin-side-item" data-testid="side-btn-transitions" data-tip="30 Animated Page Transitions" data-tip-desc="Live preview & apply 30 free CSS View Transitions API + Barba.js/GSAP page transitions" onClick={() => setLibraryKind("transitions")}>
+              <span className="side-item-label"><i>⇄</i> Page Transitions</span>
+              <span className="side-pill accent">{ANIMATED_PAGE_TRANSITIONS.length}</span>
+            </button>
+            <button className="admin-side-item" data-testid="side-btn-uilibs" data-tip="5 Free UI Control Libraries" data-tip-desc="DaisyUI, Flowbite, Shoelace, Radix UI & Pico CSS — free MIT controls to drag onto canvas" onClick={() => setLibraryKind("ui-controls")}>
+              <span className="side-item-label"><i>◫</i> UI Control Libs</span>
+              <span className="side-pill accent">{FREE_UI_CONTROL_LIBRARIES.length} MIT</span>
             </button>
             <button className="admin-side-item" data-tip="Element Presets (FreeFrontend)" data-tip-desc="Apply hundreds of locally imported HTML/CSS/JS presets directly onto any selected element" onClick={() => setPresetsOpen(true)}>
               <span className="side-item-label"><i>◈</i> Element Presets</span>
@@ -732,7 +902,7 @@ function StudioWorkspaceContent() {
               <span className="side-item-label"><i>▣</i> Assets</span>
               <span className="side-pill">{website.assets.length}</span>
             </button>
-            <button className="admin-side-item" data-tip="Framework Integrations" data-tip-desc="Enable Tailwind, Bootstrap, GSAP, Framer Motion or Three.js" onClick={() => setIntegrationsOpen(true)}>
+            <button className="admin-side-item" data-tip="Framework Integrations" data-tip-desc="Enable React, Next.js, Vue, Angular, Svelte, Three.js, ScrollTrigger, Barba, Locomotive, PixiJS, Lottie, Lenis, MotionPath, Webpack or UI libs" onClick={() => setIntegrationsOpen(true)}>
               <span className="side-item-label"><i>⚡</i> Integrations</span>
               <span className="side-pill">{website.integrations.length}</span>
             </button>
@@ -742,6 +912,18 @@ function StudioWorkspaceContent() {
             <>
               <p className="sidebar-label">SAAS ADMINISTRATION</p>
               <div className="admin-side-group">
+                <Link
+                  href="/terminal"
+                  className="admin-side-item"
+                  data-testid="side-terminal-link"
+                  data-tour="terminal-screen"
+                  data-tip="Integrated xterm.js Terminal"
+                  data-tip-desc="Open the full-screen multi-tab interactive shell (PowerShell / CMD / Bash)"
+                  style={{ textDecoration: "none" }}
+                >
+                  <span className="side-item-label"><i>&gt;_</i> Terminal Screen</span>
+                  <span className="side-pill accent">xterm</span>
+                </Link>
                 <button
                   className="admin-side-item admin-nav-trigger"
                   data-tour="admin-console"
@@ -787,6 +969,18 @@ function StudioWorkspaceContent() {
               <button className="icon-button" aria-label="Undo" data-tip="Undo" data-tip-shortcut="Ctrl+Z" onClick={undo}>↶</button>
               <button className="icon-button" aria-label="Redo" data-tip="Redo" data-tip-shortcut="Ctrl+Y" onClick={redo}>↷</button>
             </div>
+            {currentUser?.role === "ADMIN" && (
+              <Link
+                href="/terminal"
+                className="topbar-pill-btn"
+                data-testid="topbar-terminal-link"
+                data-tip="Open Terminal Screen (xterm.js)"
+                data-tip-desc="Launch the separate full-screen multi-tab interactive terminal"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+              >
+                &gt;_ Terminal
+              </Link>
+            )}
             <button
               type="button"
               className="topbar-pill-btn guide-btn"
@@ -842,6 +1036,7 @@ function StudioWorkspaceContent() {
           onPatch={applyPatch}
           onSelect={setSelected}
           onActions={setEngineActions}
+          onDropExternal={handleCanvasDropExternal}
         />
 
         <div className="bottom-dock">

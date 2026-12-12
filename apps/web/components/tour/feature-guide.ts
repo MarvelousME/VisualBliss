@@ -386,6 +386,44 @@ export const FEATURE_GUIDE_FLOWS: FeatureGuideFlow[] = [
         ensureVisible: "left"
       }
     ]
+  },
+  {
+    id: "find-terminal-screen",
+    title: "Integrated xterm.js Terminal Screen",
+    category: "SaaS Admin",
+    adminOnly: true,
+    keywords: ["terminal", "xterm", "xtermjs", "shell", "console", "cli", "powershell", "bash", "cmd", "command line"],
+    steps: [
+      {
+        id: "term-1",
+        selector: '[data-tour="terminal-screen"]',
+        title: "Launch Full-Screen xterm.js Terminal",
+        description: "Click Terminal Screen in the sidebar (or >_ Terminal in the top bar) to open the dedicated multi-tab PowerShell / CMD / Bash terminal at /terminal.",
+        ensureVisible: "left"
+      }
+    ]
+  },
+  {
+    id: "find-transitions-layouts-uilibs",
+    title: "30 Page Transitions, 15 Webpage Layouts, 5 UI Control Libraries & Drag-and-Drop",
+    category: "Create",
+    keywords: ["transition", "transitions", "page transition", "layout", "layouts", "ui controls", "daisyui", "flowbite", "shoelace", "radix", "pico", "drag", "drop"],
+    steps: [
+      {
+        id: "tlu-1",
+        selector: '[data-tour="libraries"]',
+        title: "Step 1: Open Webpage Layouts (15), Page Transitions (30), or UI Control Libs (5 MIT)",
+        description: "Browse free MIT webpage layouts, live-preview 30 CSS View Transitions / Barba.js animations, and drag DaisyUI, Flowbite, Shoelace, Radix UI & Pico CSS controls straight onto your canvas.",
+        ensureVisible: "left"
+      },
+      {
+        id: "tlu-2",
+        selector: '[data-tour="elements-group"]',
+        title: "Step 2: Drag & Drop Any Element",
+        description: "Drag elements from the Elements palette, the Draggable Layers tree, or directly inside the Preview / Freeform canvas to reorder and nest.",
+        ensureVisible: "left"
+      }
+    ]
   }
 ];
 

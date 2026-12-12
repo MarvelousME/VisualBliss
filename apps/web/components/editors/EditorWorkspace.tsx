@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   analyzeEngineSwitchLoss,
   getActivePage,
@@ -14,6 +14,7 @@ import {
 import GrapesEditor from "../../app/GrapesEditor";
 import FreeformEditorHost from "./FreeformEditorHost";
 import type { EditorActions, StudioEditorMode } from "./EditorContract";
+import { attachIframeDragAndDrop, type ExternalDropLocation, type VisualBlissDragPayload } from "./canvas-dnd";
 
 const PuckEditorHost = dynamic(() => import("./PuckEditorHost"), { ssr: false });
 const CraftEditorHost = dynamic(() => import("./CraftEditorHost"), { ssr: false });
@@ -66,6 +67,7 @@ interface EditorWorkspaceProps {
   onPatch(op: IRPatchOperation): void;
   onSelect(nodeId: string): void;
   onActions(actions: EditorActions | null): void;
+  onDropExternal?(payload: VisualBlissDragPayload, location: ExternalDropLocation): void;
 }
 
 export default function EditorWorkspace({
@@ -81,10 +83,37 @@ export default function EditorWorkspace({
   onChange,
   onPatch,
   onSelect,
-  onActions
+  onActions,
+  onDropExternal
 }: EditorWorkspaceProps) {
   const [pendingSwitch, setPendingSwitch] = useState<{ target: EngineName; losses: LossReportItem[] } | null>(null);
   const [conversionWarnings, setConversionWarnings] = useState<string[]>([]);
+  const previewIframeRef = useRef<HTMLIFrameElement>(null);
+  const previewHtml = useMemo(() => renderPageHtml(website, website.activePageId), [website]);
+
+  function bindPreviewInteractions() {
+    const doc = previewIframeRef.current?.contentDocument;
+    if (!doc) return;
+    attachIframeDragAndDrop(doc, {
+      website,
+      selectedNodeId,
+      onSelect,
+      onPatch,
+      onDropExternal
+    });
+    doc.onclick = (event) => {
+      const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-vb-id]");
+      if (!target) return;
+      event.preventDefault();
+      const id = target.getAttribute("data-vb-id");
+      if (id) onSelect(id);
+    };
+  }
+
+  useEffect(() => {
+    if (mode !== "preview") return;
+    bindPreviewInteractions();
+  }, [mode, website, selectedNodeId, onSelect, onPatch, onDropExternal]);
 
   useEffect(() => {
     setPendingSwitch(null);
@@ -243,16 +272,22 @@ export default function EditorWorkspace({
               onPatch={onPatch}
               onSelect={onSelect}
               onActions={onActions}
+              onDropExternal={onDropExternal}
             />
           </div>
         ) : (
           <div className={`canvas-frame ${viewport}`}>
-            <div className="browser-chrome"><i /><i /><i /><span>{website.title} {activePage.route}</span></div>
+            <div className="browser-chrome">
+              <i /><i /><i />
+              <span>{website.title} {activePage.route} · Drag &amp; Drop elements enabled</span>
+            </div>
             <iframe
+              ref={previewIframeRef}
               className="site-preview-iframe"
               title={`${website.title} responsive preview`}
               sandbox="allow-same-origin"
-              srcDoc={renderPageHtml(website, website.activePageId)}
+              srcDoc={previewHtml}
+              onLoad={bindPreviewInteractions}
             />
           </div>
         )}

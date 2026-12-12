@@ -16,7 +16,7 @@ export interface IntegrationUsageRecipe {
   cssTemplate?: string;
   /** Official usage code snippet (uses %%SELECTOR%% placeholder) */
   codeTemplate: string;
-  codeLanguage: "ts" | "tsx" | "js" | "vue" | "svelte" | "html";
+  codeLanguage: "ts" | "tsx" | "js" | "vue" | "svelte" | "html" | "css";
   /** Optional canonical MotionTimeline synthesized when applied so Motion Studio & Preview reflect it */
   motionPreset?: {
     name: string;
@@ -1221,6 +1221,173 @@ export function SpringElement({ children }: { children: React.ReactNode }) {
         {
           path: "src/integrations/motion-provider.tsx",
           content: `import React from "react";\nexport const motionReducedPolicy = ${JSON.stringify(reduced)};\nexport function MotionAdapterProvider({ children }: { children: React.ReactNode }) {\n  return <div data-vb-motion-adapter="framer" data-reduced={motionReducedPolicy}>{children}</div>;\n}\n`
+        }
+      ];
+    }
+  },
+
+  // ==========================================================================
+  // 5 Free MIT UI Control Libraries: DaisyUI, Flowbite, Shoelace, Radix UI, Pico CSS
+  // ==========================================================================
+  {
+    id: "daisyui",
+    name: "DaisyUI (MIT UI Controls)",
+    version: "5.0.0",
+    category: "ui",
+    badge: "DU",
+    description: "Free MIT-licensed semantic UI component classes built for Tailwind CSS (buttons, toggles, stats, modals, alerts).",
+    capabilities: ["semantic-ui-classes", "theme-switcher", "zero-js-controls", "tailwind-plugin"],
+    conflictsWith: [],
+    supportedFormats: ["html-zip", "react", "nextjs", "wordpress"],
+    npmDependencies: {},
+    npmDevDependencies: { daisyui: "^5.0.0" },
+    defaultConfig: { theme: "dark" },
+    usageRecipes: [
+      {
+        id: "daisyui-theme-root",
+        label: "Apply DaisyUI Theme to Webpage",
+        scope: "webpage",
+        summary: "Sets data-theme on the active page root for semantic DaisyUI controls.",
+        dataAttrs: { "data-theme": "dark", "data-vb-uilib": "daisyui" },
+        codeLanguage: "css",
+        codeTemplate: `@import "tailwindcss";\n@plugin "daisyui";\n/* Applied to %%SELECTOR%%: <html data-theme="dark"> */`
+      }
+    ],
+    generateExportFiles(config) {
+      const theme = typeof config.theme === "string" ? config.theme : "dark";
+      return [
+        {
+          path: "src/integrations/daisyui.ts",
+          content: `export const daisyUiConfig = ${JSON.stringify({ theme, license: "MIT" })};\n`
+        }
+      ];
+    }
+  },
+  {
+    id: "flowbite",
+    name: "Flowbite (MIT UI Controls)",
+    version: "3.1.2",
+    category: "ui",
+    badge: "FB",
+    description: "Free MIT interactive Tailwind UI controls: accordions, modals, dropdowns, navigation bars, alerts, and form inputs.",
+    capabilities: ["accordions", "modals", "dropdowns", "data-attribute-triggers"],
+    conflictsWith: [],
+    supportedFormats: ["html-zip", "react", "nextjs", "wordpress"],
+    npmDependencies: { flowbite: "^3.1.2" },
+    defaultConfig: { initFlowbite: true },
+    usageRecipes: [
+      {
+        id: "flowbite-init",
+        label: "Initialize Flowbite Interactive Controls",
+        scope: "webpage",
+        summary: "Marks webpage for Flowbite data-attribute interactive controls (accordions, drawers, tooltips).",
+        dataAttrs: { "data-vb-uilib": "flowbite" },
+        codeLanguage: "js",
+        codeTemplate: `import { initFlowbite } from "flowbite";\ndocument.addEventListener("DOMContentLoaded", () => initFlowbite());`
+      }
+    ],
+    generateExportFiles() {
+      return [
+        {
+          path: "src/integrations/flowbite.ts",
+          content: `export const flowbiteConfig = { enabled: true, license: "MIT" };\n`
+        }
+      ];
+    }
+  },
+  {
+    id: "shoelace",
+    name: "Shoelace Web Components (MIT)",
+    version: "2.20.0",
+    category: "ui",
+    badge: "SL",
+    description: "Framework-agnostic accessible Web Components library (sl-button, sl-alert, sl-switch, sl-dialog, sl-tabs).",
+    capabilities: ["web-components", "framework-agnostic", "wcag-accessible", "design-tokens"],
+    conflictsWith: [],
+    supportedFormats: ["html-zip", "react", "nextjs", "wordpress"],
+    npmDependencies: { "@shoelace-style/shoelace": "^2.20.0" },
+    defaultConfig: { theme: "dark" },
+    usageRecipes: [
+      {
+        id: "shoelace-autoloader",
+        label: "Shoelace Web Components Autoloader",
+        scope: "webpage",
+        summary: "Registers Shoelace custom elements across any HTML, React, Vue, or Svelte export.",
+        dataAttrs: { "data-vb-uilib": "shoelace" },
+        className: "sl-theme-dark",
+        codeLanguage: "js",
+        codeTemplate: `import "@shoelace-style/shoelace/dist/themes/dark.css";\nimport "@shoelace-style/shoelace/dist/components/button/button.js";\nimport "@shoelace-style/shoelace/dist/components/alert/alert.js";`
+      }
+    ],
+    generateExportFiles(config) {
+      return [
+        {
+          path: "src/integrations/shoelace.ts",
+          content: `export const shoelaceConfig = ${JSON.stringify({ theme: String(config.theme ?? "dark"), license: "MIT" })};\n`
+        }
+      ];
+    }
+  },
+  {
+    id: "radix-ui",
+    name: "Radix UI Primitives (MIT)",
+    version: "1.1.0",
+    category: "ui",
+    badge: "RX",
+    description: "Unstyled, WAI-ARIA compliant accessible React UI primitives for dialogs, tabs, popovers, accordions, and switches.",
+    capabilities: ["wai-aria", "keyboard-navigation", "unstyled-primitives", "focus-management"],
+    conflictsWith: [],
+    supportedFormats: ["html-zip", "react", "nextjs", "wordpress"],
+    npmDependencies: { "@radix-ui/react-tabs": "^1.1.2", "@radix-ui/react-dialog": "^1.1.4" },
+    defaultConfig: { dir: "ltr" },
+    usageRecipes: [
+      {
+        id: "radix-primitives",
+        label: "Radix UI Accessible Primitives",
+        scope: "both",
+        summary: "Configures Radix UI ARIA primitive attributes on the page or selected container.",
+        dataAttrs: { "data-vb-uilib": "radix-ui" },
+        codeLanguage: "tsx",
+        codeTemplate: `import * as Tabs from "@radix-ui/react-tabs";\nexport function AccessibleTabs() {\n  return <Tabs.Root defaultValue="t1"><Tabs.List><Tabs.Trigger value="t1">Overview</Tabs.Trigger></Tabs.List></Tabs.Root>;\n}`
+      }
+    ],
+    generateExportFiles(config) {
+      return [
+        {
+          path: "src/integrations/radix-ui.ts",
+          content: `export const radixUiConfig = ${JSON.stringify({ dir: String(config.dir ?? "ltr"), license: "MIT" })};\n`
+        }
+      ];
+    }
+  },
+  {
+    id: "pico-css",
+    name: "Pico CSS (MIT Minimal Semantic UI)",
+    version: "2.0.6",
+    category: "ui",
+    badge: "PC",
+    description: "Classless semantic HTML5 UI styling for forms, cards, dialogs, progress bars, and switches with dark mode out of the box.",
+    capabilities: ["classless-semantic-html", "dark-mode", "lightweight-css", "accessible-forms"],
+    conflictsWith: [],
+    supportedFormats: ["html-zip", "react", "nextjs", "wordpress"],
+    npmDependencies: { "@picocss/pico": "^2.0.6" },
+    defaultConfig: { colorScheme: "dark" },
+    usageRecipes: [
+      {
+        id: "pico-semantic-root",
+        label: "Enable Pico CSS Classless Semantic Styling",
+        scope: "webpage",
+        summary: "Applies Pico CSS semantic dark/light styling to native HTML controls (<article>, <details>, <form>, <dialog>).",
+        dataAttrs: { "data-vb-uilib": "pico-css", "data-theme": "dark" },
+        codeLanguage: "css",
+        codeTemplate: `@import "@picocss/pico/css/pico.min.css";`
+      }
+    ],
+    generateExportFiles(config) {
+      return [
+        {
+          path: "src/integrations/pico-css.ts",
+          content: `export const picoCssConfig = ${JSON.stringify({ colorScheme: String(config.colorScheme ?? "dark"), license: "MIT" })};\n`
         }
       ];
     }

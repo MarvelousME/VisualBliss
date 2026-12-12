@@ -3,19 +3,22 @@
 import { useEffect, useMemo, useRef } from "react";
 import { renderPageHtml } from "@visualbliss/shared";
 import type { EditorHostProps } from "./EditorContract";
+import { attachIframeDragAndDrop } from "./canvas-dnd";
 
 /**
  * Interactive freeform iframe editor.
  * Runs in a script-free sandbox ("allow-same-origin" ONLY — no allow-scripts!) so
  * untrusted HTML can never execute scripts, while the parent Studio frame binds
- * click selection, visual selection outlines, and inline text editing via validated IR patches.
+ * click selection, full drag-and-drop reordering/insertion, visual selection outlines,
+ * and inline text editing via validated IR patches.
  */
 export default function FreeformEditorHost({
   website,
   selectedNodeId,
   onPatch,
   onSelect,
-  onActions
+  onActions,
+  onDropExternal
 }: EditorHostProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const html = useMemo(() => renderPageHtml(website, website.activePageId), [website]);
@@ -30,13 +33,13 @@ export default function FreeformEditorHost({
     const doc = iframe?.contentDocument;
     if (!doc) return;
 
-    // Highlight currently selected element
-    for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-vb-id]"))) {
-      const id = el.getAttribute("data-vb-id") ?? "";
-      el.style.outline = id === selectedNodeId ? "2px solid #b8cf66" : "";
-      el.style.outlineOffset = id === selectedNodeId ? "2px" : "";
-      el.style.cursor = "pointer";
-    }
+    attachIframeDragAndDrop(doc, {
+      website,
+      selectedNodeId,
+      onSelect,
+      onPatch,
+      onDropExternal
+    });
 
     doc.onclick = (event) => {
       event.preventDefault();
@@ -71,18 +74,20 @@ export default function FreeformEditorHost({
   useEffect(() => {
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-vb-id]"))) {
-      const id = el.getAttribute("data-vb-id") ?? "";
-      el.style.outline = id === selectedNodeId ? "2px solid #b8cf66" : "";
-      el.style.outlineOffset = id === selectedNodeId ? "2px" : "";
-    }
-  }, [selectedNodeId]);
+    attachIframeDragAndDrop(doc, {
+      website,
+      selectedNodeId,
+      onSelect,
+      onPatch,
+      onDropExternal
+    });
+  }, [website, selectedNodeId, onSelect, onPatch, onDropExternal]);
 
   return (
     <div className="freeform-editor-shell" aria-label="Freeform iframe visual editor">
       <div className="browser-chrome">
         <i /><i /><i />
-        <span>Freeform Direct Canvas — Click to select, double-click text to edit</span>
+        <span>Freeform Direct Canvas — Drag &amp; Drop any element, click to select, double-click text to edit</span>
       </div>
       <iframe
         ref={iframeRef}
