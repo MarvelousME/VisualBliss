@@ -60,11 +60,21 @@ export async function GET(request: NextRequest, context: RouteContext) {
             const firstPage = data.job.result.pages[0];
             const pageUrl = new URL(firstPage.url ?? job.url);
             const jobBudget = typeof job.budget === "object" && job.budget !== null
-              ? (job.budget as { importScope?: string })
+              ? (job.budget as { importScope?: string; allowLoopback?: boolean; allowedLocalPorts?: string })
               : undefined;
             const importScope = job.mode === "playwright-styling" || jobBudget?.importScope === "styling-and-animations"
               ? "styling-and-animations"
               : "full";
+            const allowLoopback = Boolean(
+              jobBudget?.allowLoopback
+              || process.env.VISUALBLISS_ALLOW_LOOPBACK_IMPORTS === "true"
+            );
+            const crawlPolicy = allowLoopback
+              ? {
+                  allowLoopback: true,
+                  allowedLocalPorts: jobBudget?.allowedLocalPorts ?? (process.env.VISUALBLISS_ALLOWED_LOCAL_PORTS || undefined)
+                }
+              : undefined;
             const imported = await importWebsiteFromUrl(principal, {
               pageUrl,
               html: firstPage.html,
@@ -76,7 +86,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
                 mobile: firstPage.viewports?.mobile?.computedStyles
               },
               fallbackTitle: firstPage.title || pageUrl.hostname,
-              appendToProjectId: projectId ?? undefined
+              appendToProjectId: projectId ?? undefined,
+              crawlPolicy
             });
             projectId = imported.projectId;
             importedWebsite = imported.website;

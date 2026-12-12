@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
-import { fetchPublicUrl, isAllowedByRobots, validateSourceUrl } from "../../../../lib/safe-crawl";
+import { fetchPublicUrl, isAllowedByRobots, validateSourceUrl, type SafeCrawlPolicyOptions } from "../../../../lib/safe-crawl";
+import { getTenantSettings } from "../../../../lib/tenant-settings";
 import { importWebsiteFromUrl } from "../../../../lib/url-import-pipeline";
 
 export const maxDuration = 300;
@@ -40,11 +41,23 @@ export async function POST(request: NextRequest) {
   if (!hasRole(principal, "EDITOR")) return NextResponse.json({ error: "Editor role required" }, { status: 403 });
   if (!sameOriginForCookieMutation(request, principal)) return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
 
+  const tenantSettings = await getTenantSettings(principal.tenantId).catch(() => null);
+  const allowLoopback = Boolean(
+    tenantSettings?.securityConfig.allowLocalLoopbackImports
+    || process.env.VISUALBLISS_ALLOW_LOOPBACK_IMPORTS === "true"
+  );
+  const allowedLocalPorts = (tenantSettings?.securityConfig.allowedLocalImportPorts?.trim()
+    || process.env.VISUALBLISS_ALLOWED_LOCAL_PORTS?.trim()
+    || undefined);
+  const crawlPolicy: SafeCrawlPolicyOptions | undefined = allowLoopback
+    ? { allowLoopback: true, allowedLocalPorts }
+    : undefined;
+
   const body = await request.json().catch(() => null);
   let url: URL;
   try {
     url = new URL(String(body?.url ?? ""));
-    validateSourceUrl(url);
+    validateSourceUrl(url, crawlPolicy);
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Invalid URL" }, { status: 400 });
   }
@@ -101,7 +114,12 @@ export async function POST(request: NextRequest) {
         status: "queued",
         authorized: true,
         projectId: appendToProjectId ?? null,
-        budget: toJson({ ...budget, importScope }),
+        budget: toJson({
+          ...budget,
+          importScope,
+          allowLoopback,
+          ...(allowedLocalPorts ? { allowedLocalPorts } : {})
+        }),
         progress: toJson(initialProgress)
       }
     });
@@ -120,7 +138,8 @@ export async function POST(request: NextRequest) {
           url: url.toString(),
           authorized: true,
           budget,
-          captureScreenshots: Boolean(body?.captureScreenshots)
+          captureScreenshots: Boolean(body?.captureScreenshots),
+          ...(allowLoopback ? { allowLoopback: true, ...(allowedLocalPorts ? { allowedLocalPorts } : {}) } : {})
         })
       });
       if (!dispatch.ok) {
@@ -153,9 +172,16 @@ export async function POST(request: NextRequest) {
 
   // Deep HTTP URL import: copies HTML, external/inline CSS, external/inline JS, images, fonts, media, icons & Design System
   try {
-    const response = await fetchPublicUrl(url, budget.maxBytesPerPage, 5, async (target) => {
-      if (!await isAllowedByRobots(target)) throw new Error("The requested page is disallowed by robots.txt");
-    });
+    const response = await fetchPublicUrl(
+      url,
+      budget.maxBytesPerPage,
+      5,
+      async (target) => {
+        if (!await isAllowedByRobots(target, crawlPolicy)) throw new Error("The requested page is disallowed by robots.txt");
+      },
+      undefined,
+      crawlPolicy
+    );
     if (response.status < 200 || response.status >= 300) {
       return NextResponse.json({ error: `Source website returned HTTP ${response.status}` }, { status: 502 });
     }
@@ -168,7 +194,10 @@ export async function POST(request: NextRequest) {
       html: response.body.toString("utf8"),
       importScope,
       fallbackTitle: response.url.hostname,
-      appendToProjectId
+      appendToProjectId,
+      crawlPolicy,
+      maxAssets: tenantSettings?.securityConfig.maxAssetsPerImport,
+      maxTotalBytes: tenantSettings ? tenantSettings.securityConfig.maxImportTotalMb * 1024 * 1024 : undefined
     });
     return NextResponse.json(
       {

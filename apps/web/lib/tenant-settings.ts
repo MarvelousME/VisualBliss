@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { encryptToken } from "./token-crypto";
+import { decryptToken, encryptToken } from "./token-crypto";
 
 export const BrandConfigSchema = z.object({
   platformName: z.string().min(1).max(80).default("VISUALBLISS"),
@@ -19,15 +19,34 @@ export const BrandConfigSchema = z.object({
   customCss: z.string().max(20000).default("")
 });
 
+export const AiModelProviderSchema = z.enum(["ollama", "openai", "anthropic", "custom"]);
+
+export const AiModelEntrySchema = z.object({
+  id: z.string().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/, "Model ID key may only contain letters, digits, ., _, -"),
+  label: z.string().min(1).max(120),
+  provider: AiModelProviderSchema,
+  modelId: z.string().min(1).max(160),
+  baseUrl: z.string().max(500).default(""),
+  apiFormat: z.enum(["openai-compatible", "anthropic", "ollama"]).default("openai-compatible"),
+  isCustom: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+  maxTokens: z.number().int().min(256).max(200_000).default(16_000),
+  notes: z.string().max(240).default("")
+});
+
+export type AiModelEntry = z.infer<typeof AiModelEntrySchema>;
+
 export const AiConfigSchema = z.object({
-  activeProvider: z.enum(["ollama", "openai", "anthropic"]).default("ollama"),
+  activeProvider: AiModelProviderSchema.default("ollama"),
+  activeModelId: z.string().max(80).default(""),
   openaiModel: z.string().min(1).max(100).default("gpt-4o-mini"),
   anthropicModel: z.string().min(1).max(100).default("claude-3-5-haiku-latest"),
   ollamaBaseUrl: z.string().max(500).default(""),
   ollamaModel: z.string().min(1).max(100).default("llama3.2"),
   monthlyTokenBudget: z.number().int().min(1000).max(500_000_000).default(2_000_000),
   maxTokensPerRun: z.number().int().min(256).max(128_000).default(16_000),
-  requirePatchApproval: z.boolean().default(true)
+  requirePatchApproval: z.boolean().default(true),
+  models: z.array(AiModelEntrySchema).max(60).default([])
 });
 
 export const IntegrationsConfigSchema = z.object({
@@ -50,6 +69,8 @@ export const SecurityConfigSchema = z.object({
   maxAssetsPerImport: z.number().int().min(10).max(1000).default(250),
   maxImportTotalMb: z.number().int().min(5).max(500).default(100),
   maxZipSizeMb: z.number().int().min(5).max(500).default(100),
+  allowLocalLoopbackImports: z.boolean().default(false),
+  allowedLocalImportPorts: z.string().max(300).default(""),
   enabledEditors: z.array(z.enum(["preview", "freeform", "grapesjs", "puck", "craftjs"])).min(1).default(["preview", "freeform", "grapesjs", "puck", "craftjs"]),
   defaultEditor: z.enum(["preview", "freeform", "grapesjs", "puck", "craftjs"]).default("preview")
 });
@@ -70,7 +91,8 @@ export const SecretUpdatesSchema = z.object({
   wordpressServiceToken: z.string().max(500).nullable().optional(),
   figmaClientSecret: z.string().max(500).nullable().optional(),
   payfastMerchantKey: z.string().max(500).nullable().optional(),
-  payfastPassphrase: z.string().max(500).nullable().optional()
+  payfastPassphrase: z.string().max(500).nullable().optional(),
+  customModelKeys: z.record(z.string().max(80), z.string().max(500).nullable()).optional()
 });
 
 export const TenantSettingsPatchSchema = z.object({
@@ -97,6 +119,7 @@ export interface SecretStatusMap {
   figmaClientSecret: boolean;
   payfastMerchantKey: boolean;
   payfastPassphrase: boolean;
+  customModelKeys: Record<string, boolean>;
 }
 
 export interface ResolvedTenantSettings {
@@ -123,6 +146,83 @@ function toJson(val: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(val)) as Prisma.InputJsonValue;
 }
 
+function buildDefaultAiModels(base: {
+  openaiModel: string;
+  anthropicModel: string;
+  ollamaModel: string;
+  ollamaBaseUrl: string;
+}): AiModelEntry[] {
+  return [
+    {
+      id: "ollama-default",
+      label: `Ollama — ${base.ollamaModel}`,
+      provider: "ollama",
+      modelId: base.ollamaModel,
+      baseUrl: base.ollamaBaseUrl || "http://127.0.0.1:11434",
+      apiFormat: "ollama",
+      isCustom: false,
+      enabled: true,
+      maxTokens: 16_000,
+      notes: "Local / Private Ollama inference"
+    },
+    {
+      id: "openai-default",
+      label: `OpenAI — ${base.openaiModel}`,
+      provider: "openai",
+      modelId: base.openaiModel,
+      baseUrl: "https://api.openai.com/v1",
+      apiFormat: "openai-compatible",
+      isCustom: false,
+      enabled: true,
+      maxTokens: 16_000,
+      notes: "OpenAI Chat Completions JSON mode"
+    },
+    {
+      id: "anthropic-default",
+      label: `Anthropic — ${base.anthropicModel}`,
+      provider: "anthropic",
+      modelId: base.anthropicModel,
+      baseUrl: "https://api.anthropic.com/v1",
+      apiFormat: "anthropic",
+      isCustom: false,
+      enabled: true,
+      maxTokens: 8192,
+      notes: "Anthropic Claude Messages API"
+    }
+  ];
+}
+
+export async function getDecryptedTenantSecrets(tenantId: string): Promise<{
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  customModelKeys: Record<string, string>;
+}> {
+  const row = await prisma.tenantSettings.findUnique({ where: { tenantId } });
+  const enc = (row?.encryptedSecrets && typeof row.encryptedSecrets === "object"
+    ? row.encryptedSecrets
+    : {}) as Record<string, string | undefined>;
+  const safeDecrypt = (val?: string): string | undefined => {
+    if (!val) return undefined;
+    try {
+      return decryptToken(val);
+    } catch {
+      return undefined;
+    }
+  };
+  const customModelKeys: Record<string, string> = {};
+  for (const [k, v] of Object.entries(enc)) {
+    if (k.startsWith("customModel:") && typeof v === "string") {
+      const dec = safeDecrypt(v);
+      if (dec) customModelKeys[k.slice("customModel:".length)] = dec;
+    }
+  }
+  return {
+    openaiApiKey: safeDecrypt(enc.openaiApiKey) || process.env.OPENAI_API_KEY || undefined,
+    anthropicApiKey: safeDecrypt(enc.anthropicApiKey) || process.env.ANTHROPIC_API_KEY || undefined,
+    customModelKeys
+  };
+}
+
 export async function getTenantSettings(tenantId: string): Promise<ResolvedTenantSettings> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
@@ -135,19 +235,50 @@ export async function getTenantSettings(tenantId: string): Promise<ResolvedTenan
     ? row.encryptedSecrets
     : {}) as Record<string, string | undefined>;
 
+  const rawAi = row?.aiConfig && typeof row.aiConfig === "object"
+    ? (row.aiConfig as Record<string, unknown>)
+    : {};
+  const defaultOpenaiModel = typeof rawAi.openaiModel === "string" && rawAi.openaiModel ? rawAi.openaiModel : (process.env.OPENAI_MODEL || "gpt-4o-mini");
+  const defaultAnthropicModel = typeof rawAi.anthropicModel === "string" && rawAi.anthropicModel ? rawAi.anthropicModel : (process.env.ANTHROPIC_MODEL || "claude-3-5-haiku-latest");
+  const defaultOllamaModel = typeof rawAi.ollamaModel === "string" && rawAi.ollamaModel ? rawAi.ollamaModel : (process.env.OLLAMA_MODEL || "llama3.2");
+  const defaultOllamaBaseUrl = typeof rawAi.ollamaBaseUrl === "string" ? rawAi.ollamaBaseUrl : (process.env.OLLAMA_BASE_URL || "");
+
+  const seededModels = Array.isArray(rawAi.models)
+    ? rawAi.models
+    : buildDefaultAiModels({
+        openaiModel: defaultOpenaiModel,
+        anthropicModel: defaultAnthropicModel,
+        ollamaModel: defaultOllamaModel,
+        ollamaBaseUrl: defaultOllamaBaseUrl
+      });
+
+  const parsedAi = AiConfigSchema.parse({
+    activeProvider: process.env.AI_PROVIDER === "openai" || process.env.AI_PROVIDER === "anthropic" ? process.env.AI_PROVIDER : "ollama",
+    openaiModel: defaultOpenaiModel,
+    anthropicModel: defaultAnthropicModel,
+    ollamaBaseUrl: defaultOllamaBaseUrl,
+    ollamaModel: defaultOllamaModel,
+    ...rawAi,
+    models: seededModels
+  });
+  if (!parsedAi.activeModelId && parsedAi.models.length > 0) {
+    const match = parsedAi.models.find((m) => m.provider === parsedAi.activeProvider) ?? parsedAi.models[0];
+    parsedAi.activeModelId = match.id;
+  }
+
+  const customModelKeys: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(enc)) {
+    if (k.startsWith("customModel:") && Boolean(v)) {
+      customModelKeys[k.slice("customModel:".length)] = true;
+    }
+  }
+
   return {
     tenantId: tenant.id,
     tenantName: tenant.name,
     tenantSlug: tenant.slug,
     brandConfig: BrandConfigSchema.parse(row?.brandConfig ?? {}),
-    aiConfig: AiConfigSchema.parse({
-      activeProvider: process.env.AI_PROVIDER === "openai" || process.env.AI_PROVIDER === "anthropic" ? process.env.AI_PROVIDER : "ollama",
-      openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      anthropicModel: process.env.ANTHROPIC_MODEL || "claude-3-5-haiku-latest",
-      ollamaBaseUrl: process.env.OLLAMA_BASE_URL || "",
-      ollamaModel: process.env.OLLAMA_MODEL || "llama3.2",
-      ...(row?.aiConfig && typeof row.aiConfig === "object" ? row.aiConfig : {})
-    }),
+    aiConfig: parsedAi,
     integrationsConfig: IntegrationsConfigSchema.parse({
       wordpressApiUrl: process.env.WORDPRESS_API_URL || "",
       wordpressStudioUrl: process.env.VISUALBLISS_APP_ORIGIN || "",
@@ -155,7 +286,11 @@ export async function getTenantSettings(tenantId: string): Promise<ResolvedTenan
       payfastMerchantId: process.env.PAYFAST_MERCHANT_ID || "",
       ...(row?.integrationsConfig && typeof row.integrationsConfig === "object" ? row.integrationsConfig : {})
     }),
-    securityConfig: SecurityConfigSchema.parse(row?.securityConfig ?? {}),
+    securityConfig: SecurityConfigSchema.parse({
+      allowLocalLoopbackImports: process.env.VISUALBLISS_ALLOW_LOOPBACK_IMPORTS === "true",
+      allowedLocalImportPorts: process.env.VISUALBLISS_ALLOWED_LOCAL_PORTS || "",
+      ...(row?.securityConfig && typeof row.securityConfig === "object" ? row.securityConfig : {})
+    }),
     complianceConfig: ComplianceConfigSchema.parse(row?.complianceConfig ?? {}),
     secretStatus: {
       openaiApiKey: Boolean(enc.openaiApiKey || process.env.OPENAI_API_KEY),
@@ -163,7 +298,8 @@ export async function getTenantSettings(tenantId: string): Promise<ResolvedTenan
       wordpressServiceToken: Boolean(enc.wordpressServiceToken || process.env.WORDPRESS_SERVICE_TOKEN),
       figmaClientSecret: Boolean(enc.figmaClientSecret || process.env.FIGMA_CLIENT_SECRET),
       payfastMerchantKey: Boolean(enc.payfastMerchantKey || process.env.PAYFAST_MERCHANT_KEY),
-      payfastPassphrase: Boolean(enc.payfastPassphrase || process.env.PAYFAST_PASSPHRASE)
+      payfastPassphrase: Boolean(enc.payfastPassphrase || process.env.PAYFAST_PASSPHRASE),
+      customModelKeys
     },
     updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
     updatedBy: row?.updatedBy ?? null
@@ -230,6 +366,20 @@ export async function updateTenantSettings(
       } else {
         encryptedSecrets[key] = encryptToken(val.trim());
         rotatedSecrets.push(`${key}:rotated`);
+      }
+    }
+    if (patch.secrets.customModelKeys) {
+      for (const [modelEntryId, rawKey] of Object.entries(patch.secrets.customModelKeys)) {
+        const safeId = modelEntryId.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 80);
+        if (!safeId) continue;
+        const secretSlot = `customModel:${safeId}`;
+        if (rawKey === null || rawKey.trim() === "") {
+          delete encryptedSecrets[secretSlot];
+          rotatedSecrets.push(`${secretSlot}:cleared`);
+        } else {
+          encryptedSecrets[secretSlot] = encryptToken(rawKey.trim());
+          rotatedSecrets.push(`${secretSlot}:rotated`);
+        }
       }
     }
     if (rotatedSecrets.length > 0) changedSections.push("secrets");

@@ -53,17 +53,27 @@ export function startScraperServer(port = Number(process.env.SCRAPER_PORT ?? 405
           authorized: boolean;
           budget?: Record<string, number>;
           captureScreenshots?: boolean;
+          allowLoopback?: boolean;
+          allowedLocalPorts?: string | number[];
         };
         if (!payload.tenantId || !payload.url || !payload.authorized) {
           res.writeHead(400, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: "tenantId, url, and authorized=true are required" }));
           return;
         }
+        const workerLoopbackProvisioned = process.env.VISUALBLISS_ALLOW_LOOPBACK_IMPORTS === "true";
+        const policyOptions = payload.allowLoopback && workerLoopbackProvisioned
+          ? {
+              allowLoopbackDev: true,
+              allowedLocalPorts: payload.allowedLocalPorts ?? (process.env.VISUALBLISS_ALLOWED_LOCAL_PORTS || undefined)
+            }
+          : undefined;
         const job = queue.enqueue(payload.tenantId, {
           url: payload.url,
           authorized: true,
           budget: payload.budget,
-          captureScreenshots: Boolean(payload.captureScreenshots)
+          captureScreenshots: Boolean(payload.captureScreenshots),
+          policyOptions
         }, payload.jobId);
         res.writeHead(202, { "content-type": "application/json" });
         res.end(JSON.stringify({ job }));

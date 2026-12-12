@@ -23,7 +23,7 @@ import type { Principal } from "./auth";
 import { getAssetStorage, type AssetStorageAdapter } from "./asset-storage";
 import { prisma } from "./prisma";
 import { appendToProject, createProject } from "./project-service";
-import { fetchPublicUrl, validateSourceUrl } from "./safe-crawl";
+import { fetchPublicUrl, validateSourceUrl, type SafeCrawlPolicyOptions } from "./safe-crawl";
 
 type HtmlNode = DefaultTreeAdapterTypes.Node;
 type HtmlElement = DefaultTreeAdapterTypes.Element;
@@ -50,6 +50,7 @@ export interface DeepUrlImportInput {
   maxAssets?: number;
   maxAssetBytes?: number;
   maxTotalBytes?: number;
+  crawlPolicy?: SafeCrawlPolicyOptions;
   fetcher?: UrlAssetFetcher;
   storage?: AssetStorageAdapter;
 }
@@ -914,12 +915,36 @@ export async function importWebsiteFromUrl(
   const maxAssets = input.maxAssets ?? (isStylingOnly ? 300 : 250);
   const maxAssetBytes = input.maxAssetBytes ?? 10 * 1024 * 1024;
   const maxTotalBytes = input.maxTotalBytes ?? 100 * 1024 * 1024;
-  const fetcher: UrlAssetFetcher = input.fetcher ?? ((u, limit) => fetchPublicUrl(u, limit ?? maxAssetBytes, 5));
+  const crawlPolicy = input.crawlPolicy;
+  const assetFetchPolicy: SafeCrawlPolicyOptions = crawlPolicy
+    ? { ...crawlPolicy, requestTimeoutMs: crawlPolicy.requestTimeoutMs ?? 30_000 }
+    : { requestTimeoutMs: 30_000 };
+  const fetcher: UrlAssetFetcher = input.fetcher ?? ((u, limit) => fetchPublicUrl(u, limit ?? maxAssetBytes, 5, undefined, undefined, assetFetchPolicy));
   const storage = input.storage ?? getAssetStorage();
   const capturedAt = new Date().toISOString();
   const baseTag = isStylingOnly ? "styling-import" : "url-import";
 
   const document = parse(input.html, { scriptingEnabled: false });
+
+  // Respect <base href="..."> if present so relative assets resolve accurately on subdirectory URLs
+  let resolveBaseUrl = input.pageUrl;
+  function findBaseHref(node: HtmlNode): string | undefined {
+    if (isElement(node) && node.tagName.toLowerCase() === "base") {
+      return getAttr(node, "href");
+    }
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) {
+        const found = findBaseHref(child);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  }
+  const baseHref = findBaseHref(document);
+  if (baseHref) {
+    const parsedBase = resolveCandidateUrl(baseHref, input.pageUrl);
+    if (parsedBase) resolveBaseUrl = parsedBase;
+  }
 
   // 1. Discover ALL resources, <link>, <script>, inline code, inline style attributes & *.* references in exact document order
   const orderedCssEntries: Array<{ kind: "external"; url: URL } | { kind: "inline"; css: string }> = [];
@@ -933,7 +958,7 @@ export async function importWebsiteFromUrl(
 
   const seenExternalUrls = new Set<string>();
   const addOtherUrl = (raw: string | undefined, alt?: string, preferredKind?: AssetReference["kind"]) => {
-    const resolved = resolveCandidateUrl(raw, input.pageUrl);
+    const resolved = resolveCandidateUrl(raw, resolveBaseUrl);
     if (!resolved) return;
     const key = resolved.toString();
     if (seenExternalUrls.has(key)) return;
@@ -954,7 +979,7 @@ export async function importWebsiteFromUrl(
         const relTokens = (getAttr(node, "rel") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
         const asAttr = (getAttr(node, "as") ?? "").toLowerCase();
         const href = getAttr(node, "href");
-        const resolved = resolveCandidateUrl(href, input.pageUrl);
+        const resolved = resolveCandidateUrl(href, resolveBaseUrl);
         if (resolved) {
           const ext = extractPathnameExt(resolved.pathname);
           const isStylesheet = relTokens.includes("stylesheet")
@@ -989,7 +1014,7 @@ export async function importWebsiteFromUrl(
       } else if (tag === "script") {
         const src = getAttr(node, "src") ?? getAttr(node, "data-src");
         if (src) {
-          const resolved = resolveCandidateUrl(src, input.pageUrl);
+          const resolved = resolveCandidateUrl(src, resolveBaseUrl);
           if (resolved && !seenExternalUrls.has(resolved.toString())) {
             seenExternalUrls.add(resolved.toString());
             externalScriptUrls.push(resolved);
@@ -1031,7 +1056,7 @@ export async function importWebsiteFromUrl(
         }
       } else if (tag === "a") {
         const href = getAttr(node, "href");
-        const resolved = resolveCandidateUrl(href, input.pageUrl);
+        const resolved = resolveCandidateUrl(href, resolveBaseUrl);
         if (resolved && hasDownloadableFileExtension(resolved)) {
           addOtherUrl(href);
         }
@@ -1062,7 +1087,7 @@ export async function importWebsiteFromUrl(
         } else if (attrName.startsWith("on") && attrName.length > 3 && inlineEventSnippets.length < 100) {
           inlineEventSnippets.push({ selector: selectorLabel, event: attrName, code: attrVal });
         } else if (attrName.startsWith("data-") && attrName !== "data-aos" && attrVal.length < 500) {
-          const resolved = resolveCandidateUrl(attrVal, input.pageUrl);
+          const resolved = resolveCandidateUrl(attrVal, resolveBaseUrl);
           if (resolved && hasDownloadableFileExtension(resolved)) {
             addOtherUrl(attrVal);
           }
@@ -1169,7 +1194,7 @@ export async function importWebsiteFromUrl(
 
   async function safeFetchRemote(url: URL): Promise<UrlAssetFetchResult | null> {
     try {
-      validateSourceUrl(url);
+      validateSourceUrl(url, crawlPolicy);
       const response = await fetcher(url, maxAssetBytes);
       if (response.status < 200 || response.status >= 300) {
         failedAssets.push({ url: url.toString(), reason: `HTTP ${response.status}` });
@@ -1231,18 +1256,18 @@ export async function importWebsiteFromUrl(
     } else {
       const { imports, urls } = extractCssUrls(entry.css);
       for (const imp of imports) {
-        const impUrl = resolveCandidateUrl(imp, input.pageUrl);
+        const impUrl = resolveCandidateUrl(imp, resolveBaseUrl);
         if (impUrl) await fetchStylesheetRecursive(impUrl, 1);
       }
       for (const u of urls) {
-        const assetUrl = resolveCandidateUrl(u, input.pageUrl);
+        const assetUrl = resolveCandidateUrl(u, resolveBaseUrl);
         if (assetUrl && !seenExternalUrls.has(assetUrl.toString())) {
           seenExternalUrls.add(assetUrl.toString());
           otherResourceUrls.push({ url: assetUrl });
         }
       }
       fetchedStylesheets.push({
-        baseUrl: input.pageUrl,
+        baseUrl: resolveBaseUrl,
         css: entry.css,
         filename: `inline-style-${++inlineStyleIndex}.css`,
         isInline: true
@@ -1257,7 +1282,7 @@ export async function importWebsiteFromUrl(
   ].slice(0, maxAssets);
 
   const secondaryJsDiscoveredUrls: URL[] = [];
-  const BATCH_SIZE = 6;
+  const BATCH_SIZE = 12;
 
   async function downloadBatch(items: Array<{ url: URL; alt?: string; preferredKind?: AssetReference["kind"]; isScript?: boolean }>, offset: number) {
     for (let i = 0; i < items.length; i += BATCH_SIZE) {
@@ -1305,9 +1330,9 @@ export async function importWebsiteFromUrl(
   for (let i = 0; i < inlineScripts.length; i += 1) {
     const inlineScript = inlineScripts[i];
     if (inlineScript.ext === ".js") {
-      fetchedJsContents.push({ label: `inline-script-${i + 1}.js`, content: inlineScript.content, baseUrl: input.pageUrl });
+      fetchedJsContents.push({ label: `inline-script-${i + 1}.js`, content: inlineScript.content, baseUrl: resolveBaseUrl });
     }
-    for (const refUrl of extractJsReferencedUrls(inlineScript.content, input.pageUrl)) {
+    for (const refUrl of extractJsReferencedUrls(inlineScript.content, resolveBaseUrl)) {
       const key = refUrl.toString();
       if (!seenExternalUrls.has(key) && secondaryJsDiscoveredUrls.length < 60) {
         seenExternalUrls.add(key);
@@ -1376,7 +1401,7 @@ export async function importWebsiteFromUrl(
   }
 
   // 7. Rewrite HTML asset URLs -> local /api/assets/<id> and compile full Design System via Design Intelligence
-  const rewrittenHtml = rewriteHtmlUrls(input.html, input.pageUrl, urlToVaultPath);
+  const rewrittenHtml = rewriteHtmlUrls(input.html, resolveBaseUrl, urlToVaultPath);
   const compiled = compileDesignIntelligence({
     projectId: "import",
     html: rewrittenHtml,

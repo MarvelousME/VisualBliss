@@ -5,6 +5,7 @@ import type { StudioEditorMode } from "../editors/EditorContract";
 import { useNotifications } from "../ui/NotificationProvider";
 import type {
   AiConfig,
+  AiModelEntry,
   BrandConfig,
   ComplianceConfig,
   IntegrationsConfig,
@@ -57,6 +58,17 @@ interface AdminConsoleModalProps {
   currentUserId: string;
   onClose(): void;
   onSettingsApplied(settings: ResolvedTenantSettings): void;
+}
+
+interface ModelTestFeedback {
+  ok: boolean;
+  latencyMs: number;
+  endpoint?: string;
+  responsePreview?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  error?: string;
+  testedAt: string;
 }
 
 const ALL_EDITORS: Array<{ id: StudioEditorMode; label: string }> = [
@@ -120,6 +132,19 @@ export default function AdminConsoleModal({
   // Audit state
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [auditFilter, setAuditFilter] = useState("");
+
+  // AI Models management & live testing state
+  const [testingModelId, setTestingModelId] = useState<string | null>(null);
+  const [modelTestResults, setModelTestResults] = useState<Record<string, ModelTestFeedback>>({});
+  const [newModelLabel, setNewModelLabel] = useState("");
+  const [newModelProvider, setNewModelProvider] = useState<AiModelEntry["provider"]>("custom");
+  const [newModelId, setNewModelId] = useState("");
+  const [newModelBaseUrl, setNewModelBaseUrl] = useState("http://127.0.0.1:1234/v1");
+  const [newModelFormat, setNewModelFormat] = useState<AiModelEntry["apiFormat"]>("openai-compatible");
+  const [newModelMaxTokens, setNewModelMaxTokens] = useState(16000);
+  const [newModelApiKey, setNewModelApiKey] = useState("");
+  const [newModelNotes, setNewModelNotes] = useState("");
+  const [draftTestResult, setDraftTestResult] = useState<ModelTestFeedback | null>(null);
 
   const loadSettings = useCallback(async () => {
     const res = await fetch("/api/admin/settings");
@@ -309,6 +334,238 @@ export default function AdminConsoleModal({
       severity: clear ? "warning" : "success"
     });
     setSecretInputs((prev) => ({ ...prev, [key]: "" }));
+  }
+
+  function applyModelPreset(preset: "openai" | "anthropic" | "ollama" | "openrouter" | "lmstudio") {
+    setDraftTestResult(null);
+    if (preset === "openai") {
+      setNewModelProvider("openai");
+      setNewModelLabel("OpenAI — GPT-4o");
+      setNewModelId("gpt-4o");
+      setNewModelBaseUrl("https://api.openai.com/v1");
+      setNewModelFormat("openai-compatible");
+      setNewModelMaxTokens(16000);
+      setNewModelNotes("OpenAI flagship model");
+    } else if (preset === "anthropic") {
+      setNewModelProvider("anthropic");
+      setNewModelLabel("Anthropic — Claude Sonnet 4");
+      setNewModelId("claude-sonnet-4-20250514");
+      setNewModelBaseUrl("https://api.anthropic.com/v1");
+      setNewModelFormat("anthropic");
+      setNewModelMaxTokens(8192);
+      setNewModelNotes("Anthropic Messages API");
+    } else if (preset === "ollama") {
+      setNewModelProvider("ollama");
+      setNewModelLabel("Ollama — Qwen 2.5 Coder");
+      setNewModelId("qwen2.5-coder:14b");
+      setNewModelBaseUrl(ai?.ollamaBaseUrl || "http://127.0.0.1:11434");
+      setNewModelFormat("ollama");
+      setNewModelMaxTokens(16000);
+      setNewModelNotes("Local Ollama model");
+    } else if (preset === "openrouter") {
+      setNewModelProvider("custom");
+      setNewModelLabel("OpenRouter — Custom Model");
+      setNewModelId("meta-llama/llama-3.3-70b-instruct");
+      setNewModelBaseUrl("https://openrouter.ai/api/v1");
+      setNewModelFormat("openai-compatible");
+      setNewModelMaxTokens(16000);
+      setNewModelNotes("Custom OpenAI-compatible provider");
+    } else {
+      setNewModelProvider("custom");
+      setNewModelLabel("LM Studio / vLLM Local");
+      setNewModelId("local-model");
+      setNewModelBaseUrl("http://127.0.0.1:1234/v1");
+      setNewModelFormat("openai-compatible");
+      setNewModelMaxTokens(16000);
+      setNewModelNotes("Local OpenAI-compatible inference server");
+    }
+  }
+
+  async function testSavedAiModel(model: AiModelEntry) {
+    setTestingModelId(model.id);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/ai/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ modelEntryId: model.id })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.result) throw new Error(data?.error ?? "Model test failed");
+      const r = data.result as Omit<ModelTestFeedback, "testedAt">;
+      const feedback: ModelTestFeedback = { ...r, testedAt: new Date().toLocaleTimeString() };
+      setModelTestResults((prev) => ({ ...prev, [model.id]: feedback }));
+      notify({
+        title: r.ok ? `Model "${model.label}" passed` : `Model "${model.label}" failed`,
+        message: r.ok
+          ? `Responded in ${r.latencyMs} ms (${r.outputTokens ?? 0} output tokens).`
+          : (r.error ?? "Connection test failed"),
+        severity: r.ok ? "success" : "error"
+      });
+      await loadAudit(auditFilter);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Model test failed";
+      setModelTestResults((prev) => ({
+        ...prev,
+        [model.id]: { ok: false, latencyMs: 0, error: msg, testedAt: new Date().toLocaleTimeString() }
+      }));
+      notify({ title: `Model "${model.label}" test error`, message: msg, severity: "error" });
+    } finally {
+      setTestingModelId(null);
+    }
+  }
+
+  async function testDraftAiModel() {
+    if (!newModelId.trim()) {
+      setErrorMsg("Enter a Model ID before running a connection test.");
+      return;
+    }
+    setTestingModelId("__draft__");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/ai/test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: newModelProvider,
+          modelId: newModelId.trim(),
+          baseUrl: newModelBaseUrl.trim(),
+          apiFormat: newModelFormat,
+          apiKey: newModelApiKey.trim() || undefined
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.result) throw new Error(data?.error ?? "Draft model test failed");
+      const r = data.result as Omit<ModelTestFeedback, "testedAt">;
+      const feedback: ModelTestFeedback = { ...r, testedAt: new Date().toLocaleTimeString() };
+      setDraftTestResult(feedback);
+      notify({
+        title: r.ok ? `Custom model "${newModelId.trim()}" verified` : `Test failed for "${newModelId.trim()}"`,
+        message: r.ok ? `Live response in ${r.latencyMs} ms.` : (r.error ?? "Connection failed"),
+        severity: r.ok ? "success" : "error"
+      });
+      await loadAudit(auditFilter);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Draft model test failed";
+      setDraftTestResult({ ok: false, latencyMs: 0, error: msg, testedAt: new Date().toLocaleTimeString() });
+      notify({ title: "Model test failed", message: msg, severity: "error" });
+    } finally {
+      setTestingModelId(null);
+    }
+  }
+
+  async function addAiModel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ai) return;
+    const cleanModelId = newModelId.trim();
+    const cleanLabel = newModelLabel.trim() || `${newModelProvider.toUpperCase()} — ${cleanModelId}`;
+    if (!cleanModelId) {
+      setErrorMsg("Model ID is required.");
+      return;
+    }
+    const slugBase = `${newModelProvider}-${cleanModelId}`
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || `model-${Date.now()}`;
+    let uniqueId = slugBase;
+    let suffix = 2;
+    while (ai.models.some((m) => m.id === uniqueId)) {
+      uniqueId = `${slugBase.slice(0, 56)}-${suffix++}`;
+    }
+
+    const entry: AiModelEntry = {
+      id: uniqueId,
+      label: cleanLabel.slice(0, 120),
+      provider: newModelProvider,
+      modelId: cleanModelId,
+      baseUrl: newModelBaseUrl.trim(),
+      apiFormat: newModelFormat,
+      isCustom: newModelProvider === "custom",
+      enabled: true,
+      maxTokens: Math.max(256, Math.min(200_000, Number(newModelMaxTokens) || 16_000)),
+      notes: newModelNotes.trim().slice(0, 240)
+    };
+
+    const nextAi: AiConfig = {
+      ...ai,
+      models: [...ai.models, entry],
+      activeModelId: ai.activeModelId || entry.id
+    };
+
+    const payload: Record<string, unknown> = { aiConfig: nextAi };
+    if (newModelApiKey.trim()) {
+      payload.secrets = { customModelKeys: { [entry.id]: newModelApiKey.trim() } };
+    }
+
+    await saveSection(payload, `AI model "${entry.label}" added`);
+    notify({
+      title: "AI model added",
+      message: `${entry.label} (${entry.modelId}) is now in the model registry.`,
+      severity: "success"
+    });
+    setNewModelLabel("");
+    setNewModelId("");
+    setNewModelApiKey("");
+    setNewModelNotes("");
+    setDraftTestResult(null);
+  }
+
+  async function setActiveAiModel(model: AiModelEntry) {
+    if (!ai) return;
+    const nextAi: AiConfig = {
+      ...ai,
+      activeProvider: model.provider,
+      activeModelId: model.id,
+      ...(model.provider === "openai" ? { openaiModel: model.modelId } : {}),
+      ...(model.provider === "anthropic" ? { anthropicModel: model.modelId } : {}),
+      ...(model.provider === "ollama" ? { ollamaModel: model.modelId, ...(model.baseUrl ? { ollamaBaseUrl: model.baseUrl } : {}) } : {})
+    };
+    await saveSection({ aiConfig: nextAi }, `Active AI model set to ${model.label}`);
+    notify({
+      title: "Active AI model updated",
+      message: `VisualBliss will now use ${model.label} (${model.modelId}).`,
+      severity: "success"
+    });
+  }
+
+  async function removeAiModel(model: AiModelEntry) {
+    if (!ai) return;
+    const ok = await confirm({
+      title: "Remove AI Model?",
+      message: `Remove "${model.label}" (${model.modelId}) from the tenant AI model registry?`,
+      detail: "Any custom encrypted API key bound specifically to this model entry will also be removed.",
+      severity: "danger",
+      confirmText: "Remove model",
+      cancelText: "Cancel"
+    });
+    if (!ok) return;
+
+    const remaining = ai.models.filter((m) => m.id !== model.id);
+    const nextActive = ai.activeModelId === model.id ? (remaining[0]?.id ?? "") : ai.activeModelId;
+    const nextActiveEntry = remaining.find((m) => m.id === nextActive);
+    const nextAi: AiConfig = {
+      ...ai,
+      models: remaining,
+      activeModelId: nextActive,
+      ...(nextActiveEntry ? { activeProvider: nextActiveEntry.provider } : {})
+    };
+
+    const payload: Record<string, unknown> = { aiConfig: nextAi };
+    if (settings?.secretStatus.customModelKeys?.[model.id]) {
+      payload.secrets = { customModelKeys: { [model.id]: null } };
+    }
+    await saveSection(payload, `AI model "${model.label}" removed`);
+    setModelTestResults((prev) => {
+      const next = { ...prev };
+      delete next[model.id];
+      return next;
+    });
+    notify({
+      title: "AI model removed",
+      message: `${model.label} was removed from the registry.`,
+      severity: "warning"
+    });
   }
 
   async function switchPlan(nextPlan: "FREE" | "PRO" | "ENTERPRISE") {
@@ -691,7 +948,241 @@ export default function AdminConsoleModal({
             {tab === "ai" && ai && settings && (
               <div className="admin-section-grid">
                 <div className="admin-card">
-                  <h3>AI Orchestration & Token Governance</h3>
+                  <div className="admin-card-header">
+                    <div>
+                      <h3>Configured AI Models ({ai.models.length})</h3>
+                      <small className="admin-muted">
+                        Test connectivity live, switch the active model, or remove unused built-in &amp; custom models.
+                      </small>
+                    </div>
+                  </div>
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Model &amp; Provider</th>
+                          <th>Endpoint / Format</th>
+                          <th>Auth &amp; Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ai.models.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="admin-muted">
+                              No AI models configured yet. Add a built-in or custom model below.
+                            </td>
+                          </tr>
+                        ) : (
+                          ai.models.map((m) => {
+                            const isActive = ai.activeModelId === m.id;
+                            const hasCustomKey = Boolean(settings.secretStatus.customModelKeys?.[m.id]);
+                            const hasProviderKey =
+                              hasCustomKey
+                              || (m.provider === "openai" && settings.secretStatus.openaiApiKey)
+                              || (m.provider === "anthropic" && settings.secretStatus.anthropicApiKey)
+                              || m.provider === "ollama";
+                            const testRes = modelTestResults[m.id];
+                            return (
+                              <tr key={m.id}>
+                                <td>
+                                  <strong>{m.label}</strong>
+                                  {isActive && <span className="admin-pill ok">Active</span>}
+                                  {m.isCustom && <span className="admin-pill">Custom</span>}
+                                  <div className="admin-muted">
+                                    <code>{m.modelId}</code> · {m.provider} · max {m.maxTokens.toLocaleString()} tok
+                                  </div>
+                                  {m.notes && <div className="admin-muted">{m.notes}</div>}
+                                </td>
+                                <td>
+                                  <div className="admin-muted">{m.baseUrl || (m.provider === "ollama" ? ai.ollamaBaseUrl || "OLLAMA_BASE_URL" : "Provider default")}</div>
+                                  <div className="admin-muted">{m.apiFormat}</div>
+                                </td>
+                                <td>
+                                  <span className={`admin-pill ${hasProviderKey ? "ok" : "warn"}`}>
+                                    {hasCustomKey ? "Custom key" : m.provider === "ollama" ? "Local / No key" : hasProviderKey ? "Provider key" : "Key not set"}
+                                  </span>
+                                  {testRes && (
+                                    <div className="admin-muted" style={{ marginTop: 4 }}>
+                                      <span className={`admin-pill ${testRes.ok ? "ok" : "warn"}`} style={{ marginLeft: 0 }}>
+                                        {testRes.ok ? `✓ OK · ${testRes.latencyMs}ms` : `✗ Failed · ${testRes.latencyMs}ms`}
+                                      </span>
+                                      <div style={{ marginTop: 2, maxWidth: 260, overflowWrap: "anywhere" }}>
+                                        {testRes.ok ? (testRes.responsePreview || "Verified") : testRes.error}
+                                      </div>
+                                    </div>
+                                  )}
+                                </td>
+                                <td>
+                                  <div className="admin-row-actions">
+                                    <button
+                                      type="button"
+                                      disabled={saving || testingModelId !== null}
+                                      onClick={() => void testSavedAiModel(m)}
+                                    >
+                                      {testingModelId === m.id ? "Testing..." : "Test"}
+                                    </button>
+                                    {!isActive && (
+                                      <button
+                                        type="button"
+                                        disabled={saving}
+                                        onClick={() => void setActiveAiModel(m)}
+                                      >
+                                        Set Active
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() => void removeAiModel(m)}
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <form className="admin-card" onSubmit={(e) => void addAiModel(e)}>
+                  <div className="admin-card-header">
+                    <h3>Add Built-In or Custom AI Model</h3>
+                    <div className="admin-row-actions">
+                      <button type="button" onClick={() => applyModelPreset("openai")}>+ OpenAI</button>
+                      <button type="button" onClick={() => applyModelPreset("anthropic")}>+ Anthropic</button>
+                      <button type="button" onClick={() => applyModelPreset("ollama")}>+ Ollama</button>
+                      <button type="button" onClick={() => applyModelPreset("openrouter")}>+ OpenRouter</button>
+                      <button type="button" onClick={() => applyModelPreset("lmstudio")}>+ LM Studio / vLLM</button>
+                    </div>
+                  </div>
+                  <div className="admin-form-grid">
+                    <label>
+                      DISPLAY LABEL
+                      <input
+                        aria-label="New AI model label"
+                        placeholder="e.g. OpenRouter — Llama 3.3 70B"
+                        value={newModelLabel}
+                        onChange={(e) => setNewModelLabel(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      PROVIDER TYPE
+                      <select
+                        aria-label="New AI model provider"
+                        value={newModelProvider}
+                        onChange={(e) => {
+                          const prov = e.target.value as AiModelEntry["provider"];
+                          setNewModelProvider(prov);
+                          if (prov === "anthropic") {
+                            setNewModelFormat("anthropic");
+                            if (!newModelBaseUrl || newModelBaseUrl.includes("1234") || newModelBaseUrl.includes("11434")) {
+                              setNewModelBaseUrl("https://api.anthropic.com/v1");
+                            }
+                          } else if (prov === "ollama") {
+                            setNewModelFormat("ollama");
+                            setNewModelBaseUrl(ai.ollamaBaseUrl || "http://127.0.0.1:11434");
+                          } else if (prov === "openai") {
+                            setNewModelFormat("openai-compatible");
+                            setNewModelBaseUrl("https://api.openai.com/v1");
+                          } else {
+                            setNewModelFormat("openai-compatible");
+                          }
+                        }}
+                      >
+                        <option value="custom">Custom (OpenAI-Compatible / Self-Hosted / Gateway)</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="anthropic">Anthropic Claude</option>
+                        <option value="ollama">Ollama (Local / Private)</option>
+                      </select>
+                    </label>
+                    <label>
+                      MODEL ID *
+                      <input
+                        aria-label="New AI model ID"
+                        required
+                        placeholder="e.g. gpt-4o, qwen2.5-coder:14b, meta-llama/llama-3.3-70b-instruct"
+                        value={newModelId}
+                        onChange={(e) => setNewModelId(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      API PROTOCOL FORMAT
+                      <select
+                        aria-label="New AI model API format"
+                        value={newModelFormat}
+                        onChange={(e) => setNewModelFormat(e.target.value as AiModelEntry["apiFormat"])}
+                      >
+                        <option value="openai-compatible">OpenAI-Compatible (/chat/completions)</option>
+                        <option value="anthropic">Anthropic (/v1/messages)</option>
+                        <option value="ollama">Ollama (/api/generate)</option>
+                      </select>
+                    </label>
+                    <label className="admin-span-2">
+                      BASE ENDPOINT URL
+                      <input
+                        aria-label="New AI model base URL"
+                        placeholder="https://openrouter.ai/api/v1 or http://127.0.0.1:1234/v1"
+                        value={newModelBaseUrl}
+                        onChange={(e) => setNewModelBaseUrl(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      MAX OUTPUT / CONTEXT TOKENS
+                      <input
+                        type="number"
+                        min={256}
+                        max={200000}
+                        value={newModelMaxTokens}
+                        onChange={(e) => setNewModelMaxTokens(Number(e.target.value) || 16000)}
+                      />
+                    </label>
+                    <label>
+                      DEDICATED MODEL API KEY (OPTIONAL — AES-256-GCM ENCRYPTED)
+                      <input
+                        aria-label="New AI model API key"
+                        type="password"
+                        placeholder="Leave blank for local model or shared provider key"
+                        value={newModelApiKey}
+                        onChange={(e) => setNewModelApiKey(e.target.value)}
+                      />
+                    </label>
+                    <label className="admin-span-2">
+                      NOTES
+                      <input
+                        placeholder="Optional deployment notes, rate tier, or fine-tune description..."
+                        value={newModelNotes}
+                        onChange={(e) => setNewModelNotes(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  {draftTestResult && (
+                    <div className={draftTestResult.ok ? "inline-status" : "inline-error"} role="status">
+                      {draftTestResult.ok
+                        ? `✓ Live test passed in ${draftTestResult.latencyMs}ms (${draftTestResult.endpoint}) — Reply: ${draftTestResult.responsePreview}`
+                        : `✗ Live test failed in ${draftTestResult.latencyMs}ms: ${draftTestResult.error}`}
+                    </div>
+                  )}
+                  <div className="admin-card-actions">
+                    <button
+                      type="button"
+                      disabled={saving || testingModelId !== null || !newModelId.trim()}
+                      onClick={() => void testDraftAiModel()}
+                    >
+                      {testingModelId === "__draft__" ? "Testing connection..." : "Test Connection"}
+                    </button>
+                    <button type="submit" className="publish" disabled={saving || !newModelId.trim()}>
+                      Add AI Model
+                    </button>
+                  </div>
+                </form>
+
+                <div className="admin-card">
+                  <h3>AI Orchestration &amp; Token Governance</h3>
                   <div className="admin-form-grid">
                     <label>
                       ACTIVE AI PROVIDER
@@ -702,22 +1193,29 @@ export default function AdminConsoleModal({
                         <option value="ollama">Ollama (Local / Private Inference)</option>
                         <option value="openai">OpenAI</option>
                         <option value="anthropic">Anthropic Claude</option>
+                        <option value="custom">Custom Model Endpoint</option>
                       </select>
                     </label>
                     <label>
-                      OPENAI MODEL
-                      <input value={ai.openaiModel} onChange={(e) => setAi({ ...ai, openaiModel: e.target.value })} />
-                    </label>
-                    <label>
-                      ANTHROPIC MODEL
-                      <input value={ai.anthropicModel} onChange={(e) => setAi({ ...ai, anthropicModel: e.target.value })} />
-                    </label>
-                    <label>
-                      OLLAMA MODEL
-                      <input value={ai.ollamaModel} onChange={(e) => setAi({ ...ai, ollamaModel: e.target.value })} />
+                      ACTIVE MODEL
+                      <select
+                        value={ai.activeModelId}
+                        onChange={(e) => {
+                          const found = ai.models.find((m) => m.id === e.target.value);
+                          setAi({
+                            ...ai,
+                            activeModelId: e.target.value,
+                            ...(found ? { activeProvider: found.provider } : {})
+                          });
+                        }}
+                      >
+                        {ai.models.map((m) => (
+                          <option key={m.id} value={m.id}>{m.label} ({m.modelId})</option>
+                        ))}
+                      </select>
                     </label>
                     <label className="admin-span-2">
-                      OLLAMA BASE URL
+                      DEFAULT OLLAMA BASE URL
                       <input placeholder="http://127.0.0.1:11434" value={ai.ollamaBaseUrl} onChange={(e) => setAi({ ...ai, ollamaBaseUrl: e.target.value })} />
                     </label>
                     <label>
@@ -984,6 +1482,14 @@ export default function AdminConsoleModal({
                     />
                   </label>
                   <label className="admin-span-2">
+                    ALLOWED LOCAL DEV PORTS / RANGES (E.G. 3000,5173,55000-56000 — BLANK = ANY DEV PORT 1024-65535)
+                    <input
+                      placeholder="e.g. 3000, 5173, 55000-56000 (VisualBliss internal ports always blocked)"
+                      value={security.allowedLocalImportPorts}
+                      onChange={(e) => setSecurity({ ...security, allowedLocalImportPorts: e.target.value })}
+                    />
+                  </label>
+                  <label className="admin-span-2">
                     ALLOWED EMAIL DOMAINS (COMMA-SEPARATED, BLANK = ANY)
                     <input
                       placeholder="e.g. company.co.za, agency.com"
@@ -1000,6 +1506,14 @@ export default function AdminConsoleModal({
                       onChange={(e) => setSecurity({ ...security, enforceStrongPasswords: e.target.checked })}
                     />
                     <span>Enforce strong 12+ character password policy</span>
+                  </label>
+                  <label className="admin-inline-check">
+                    <input
+                      type="checkbox"
+                      checked={security.allowLocalLoopbackImports}
+                      onChange={(e) => setSecurity({ ...security, allowLocalLoopbackImports: e.target.checked })}
+                    />
+                    <span>Allow local loopback URL imports (127.0.0.1 / localhost dev servers)</span>
                   </label>
                   <label className="admin-inline-check">
                     <input

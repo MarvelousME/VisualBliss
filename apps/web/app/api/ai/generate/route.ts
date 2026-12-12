@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { createConfiguredProvider, runAgentOrchestration, type AgentProgressEvent } from "@visualbliss/agents";
+import { createConfiguredProvider, createProviderFromConfig, runAgentOrchestration, type AgentProgressEvent } from "@visualbliss/agents";
 import { WebsiteIRSchema } from "@visualbliss/shared";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
 import { appendToProject, applyProjectPatches, createProject } from "../../../../lib/project-service";
+import { getDecryptedTenantSecrets, getTenantSettings } from "../../../../lib/tenant-settings";
 
 export async function POST(request: NextRequest) {
   const principal = await authenticateRequest(request);
@@ -19,8 +20,37 @@ export async function POST(request: NextRequest) {
   }
 
   let provider;
+  let tenantMaxTokens = Number(process.env.AI_MAX_TOKENS ?? 24_000);
   try {
-    provider = createConfiguredProvider(process.env.AI_PROVIDER);
+    const [tenantSettings, tenantSecrets] = await Promise.all([
+      getTenantSettings(principal.tenantId).catch(() => null),
+      getDecryptedTenantSecrets(principal.tenantId).catch(() => null)
+    ]);
+    const requestedModelEntryId = typeof body?.modelEntryId === "string" ? body.modelEntryId.trim() : "";
+    const activeEntry = tenantSettings
+      ? (
+          (requestedModelEntryId ? tenantSettings.aiConfig.models.find((m) => m.id === requestedModelEntryId && m.enabled) : undefined)
+          ?? tenantSettings.aiConfig.models.find((m) => m.id === tenantSettings.aiConfig.activeModelId && m.enabled)
+          ?? tenantSettings.aiConfig.models.find((m) => m.provider === tenantSettings.aiConfig.activeProvider && m.enabled)
+          ?? tenantSettings.aiConfig.models.find((m) => m.enabled)
+        )
+      : undefined;
+
+    if (activeEntry && tenantSettings) {
+      tenantMaxTokens = Math.min(activeEntry.maxTokens, tenantSettings.aiConfig.maxTokensPerRun);
+      const apiKey = tenantSecrets?.customModelKeys[activeEntry.id]
+        || (activeEntry.provider === "openai" ? tenantSecrets?.openaiApiKey : activeEntry.provider === "anthropic" ? tenantSecrets?.anthropicApiKey : undefined);
+      provider = createProviderFromConfig({
+        provider: activeEntry.provider,
+        model: activeEntry.modelId,
+        baseUrl: activeEntry.baseUrl || (activeEntry.provider === "ollama" ? tenantSettings.aiConfig.ollamaBaseUrl : undefined),
+        apiFormat: activeEntry.apiFormat,
+        apiKey,
+        maxTokens: tenantMaxTokens
+      });
+    } else {
+      provider = createConfiguredProvider(process.env.AI_PROVIDER);
+    }
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Unsupported AI provider configuration" }, { status: 500 });
   }
@@ -46,7 +76,7 @@ export async function POST(request: NextRequest) {
       provider,
       requireApproval,
       budget: {
-        maxTokens: Number(process.env.AI_MAX_TOKENS ?? 24_000),
+        maxTokens: tenantMaxTokens,
         maxCostUsd: Number(process.env.AI_MAX_COST_USD ?? 0.25)
       },
       onEvent: (ev) => events.push(ev)

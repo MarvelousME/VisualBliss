@@ -16,8 +16,8 @@ export const DEFAULT_CAPTURE_BUDGET: CaptureBudget = {
   maxPages: 5,
   maxDepth: 2,
   maxBytesPerPage: 2 * 1024 * 1024,
-  maxTotalBytes: 15 * 1024 * 1024,
-  maxResourcesPerPage: 60,
+  maxTotalBytes: 25 * 1024 * 1024,
+  maxResourcesPerPage: 250,
   pageTimeoutMs: 300_000,
   jobTimeoutMs: 300_000,
   maxRedirects: 5
@@ -30,6 +30,14 @@ export interface DnsResolver {
 
 export interface NetworkPolicyOptions {
   resolver?: DnsResolver;
+  /**
+   * Explicitly allow local loopback dev servers (127.0.0.1 / localhost) when provisioned
+   * by server env VISUALBLISS_ALLOW_LOOPBACK_IMPORTS=true & admin security policy.
+   * Internal VisualBliss service ports (2051, 2052, 2054, 4050, 5432, 6379) remain blocked.
+   */
+  allowLoopbackDev?: boolean;
+  /** Optional comma-separated ports/ranges or port numbers for local dev servers. */
+  allowedLocalPorts?: string | number[];
   /**
    * Test-only explicit host allowlist for local fixture servers.
    * NEVER populated from request headers or user input in production.
@@ -85,6 +93,41 @@ export function isPrivateOrReservedIPv6(address: string): boolean {
   return false;
 }
 
+export function getBlockedInternalPorts(): Set<number> {
+  const blocked = new Set<number>([2051, 2052, 2054, 4050, 5432, 6379]);
+  for (const key of ["VISUALBLISS_STUDIO_PORT", "VISUALBLISS_API_PORT", "VISUALBLISS_POSTGRES_PORT", "SCRAPER_PORT"]) {
+    const parsed = Number(process.env[key]);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) blocked.add(parsed);
+  }
+  return blocked;
+}
+
+export function isLoopbackDevHost(hostname: string): boolean {
+  const clean = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return clean === "127.0.0.1" || clean === "localhost";
+}
+
+export function isAllowedLoopbackDevPort(port: number, spec?: string | number[]): boolean {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  if (getBlockedInternalPorts().has(port)) return false;
+  if (Array.isArray(spec)) return spec.includes(port);
+  const trimmed = (spec ?? "").trim();
+  if (!trimmed) return port === 80 || port === 443 || (port >= 1024 && port <= 65535);
+  for (const rawPart of trimmed.split(",")) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const range = part.match(/^(\d{1,5})\s*-\s*(\d{1,5})$/);
+    if (range) {
+      const a = Number(range[1]);
+      const b = Number(range[2]);
+      if (port >= Math.min(a, b) && port <= Math.max(a, b)) return true;
+    } else if (/^\d{1,5}$/.test(part) && Number(part) === port) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isAllowedLoopbackForTest(hostname: string, options?: NetworkPolicyOptions): boolean {
   if (!options?.allowLoopbackHostsForTest?.length) return false;
   return options.allowLoopbackHostsForTest.includes(hostname.toLowerCase());
@@ -100,9 +143,17 @@ export function validateCaptureUrl(url: URL, options?: NetworkPolicyOptions): vo
   const hostname = url.hostname.toLowerCase();
   if (!hostname) throw new Error("Source URL hostname is required");
 
-  const loopbackAllowed = isAllowedLoopbackForTest(hostname, options);
   const expectedPort = url.protocol === "https:" ? 443 : 80;
   const actualPort = url.port ? Number(url.port) : expectedPort;
+
+  if (options?.allowLoopbackDev && isLoopbackDevHost(hostname)) {
+    if (!isAllowedLoopbackDevPort(actualPort, options.allowedLocalPorts)) {
+      throw new Error(`Local port ${actualPort} is not permitted for loopback captures`);
+    }
+    return;
+  }
+
+  const loopbackAllowed = isAllowedLoopbackForTest(hostname, options);
   const customPortAllowed = Boolean(options?.allowPortsForTest?.includes(actualPort));
   if (actualPort !== expectedPort && !(loopbackAllowed && customPortAllowed)) {
     throw new Error("Source URLs may only use standard HTTP/HTTPS ports");
@@ -141,7 +192,7 @@ export async function resolveAndVerifyPublicAddress(
   options?: NetworkPolicyOptions
 ): Promise<VerifiedAddress> {
   const cleanHost = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (isAllowedLoopbackForTest(cleanHost, options)) {
+  if (isAllowedLoopbackForTest(cleanHost, options) || (options?.allowLoopbackDev && isLoopbackDevHost(cleanHost))) {
     return { hostname: cleanHost, ip: cleanHost === "localhost" ? "127.0.0.1" : cleanHost, allAddresses: ["127.0.0.1"] };
   }
 
@@ -190,7 +241,7 @@ export function clampCaptureBudget(partial?: Partial<CaptureBudget>): CaptureBud
     maxDepth: Math.max(0, Math.min(3, partial?.maxDepth ?? DEFAULT_CAPTURE_BUDGET.maxDepth)),
     maxBytesPerPage: Math.max(16 * 1024, Math.min(5 * 1024 * 1024, partial?.maxBytesPerPage ?? DEFAULT_CAPTURE_BUDGET.maxBytesPerPage)),
     maxTotalBytes: Math.max(64 * 1024, Math.min(25 * 1024 * 1024, partial?.maxTotalBytes ?? DEFAULT_CAPTURE_BUDGET.maxTotalBytes)),
-    maxResourcesPerPage: Math.max(5, Math.min(150, partial?.maxResourcesPerPage ?? DEFAULT_CAPTURE_BUDGET.maxResourcesPerPage)),
+    maxResourcesPerPage: Math.max(5, Math.min(300, partial?.maxResourcesPerPage ?? DEFAULT_CAPTURE_BUDGET.maxResourcesPerPage)),
     pageTimeoutMs: Math.max(2_000, Math.min(300_000, partial?.pageTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.pageTimeoutMs)),
     jobTimeoutMs: Math.max(5_000, Math.min(300_000, partial?.jobTimeoutMs ?? DEFAULT_CAPTURE_BUDGET.jobTimeoutMs)),
     maxRedirects: Math.max(0, Math.min(5, partial?.maxRedirects ?? DEFAULT_CAPTURE_BUDGET.maxRedirects))

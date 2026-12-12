@@ -3,6 +3,7 @@ import { request as httpsRequest } from "node:https";
 import {
   clampCaptureBudget,
   evaluateRobotsTxt,
+  isLoopbackDevHost,
   resolveAndVerifyPublicAddress,
   validateCaptureUrl,
   type CaptureBudget,
@@ -95,11 +96,12 @@ async function fetchRobotsPinned(
   originUrl: URL,
   pinnedCache: Map<string, string>,
   policyOptions?: NetworkPolicyOptions
-): Promise<{ status: number; body: string }> {
+): Promise<{ status: number; contentType: string; body: string }> {
   const robotsUrl = new URL("/robots.txt", originUrl);
   validateCaptureUrl(robotsUrl, policyOptions);
   const verified = await resolveAndVerifyPublicAddress(robotsUrl.hostname, pinnedCache, policyOptions);
   const requester = robotsUrl.protocol === "https:" ? httpsRequest : httpRequest;
+  const isLoopback = Boolean(policyOptions?.allowLoopbackDev && isLoopbackDevHost(originUrl.hostname));
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -123,6 +125,7 @@ async function fetchRobotsPinned(
       }
     }, (res) => {
       const status = res.statusCode ?? 0;
+      const contentType = String(res.headers["content-type"] ?? "").toLowerCase();
       const chunks: Buffer[] = [];
       let total = 0;
       res.on("data", (chunk: Buffer | string) => {
@@ -138,11 +141,11 @@ async function fetchRobotsPinned(
       res.on("end", () => {
         if (settled) return;
         settled = true;
-        resolve({ status, body: Buffer.concat(chunks).toString("utf8") });
+        resolve({ status, contentType, body: Buffer.concat(chunks).toString("utf8") });
       });
       res.on("error", fail);
     });
-    req.setTimeout(60_000, () => req.destroy(new Error("robots.txt request timed out")));
+    req.setTimeout(isLoopback ? 10_000 : 60_000, () => req.destroy(new Error("robots.txt request timed out")));
     req.on("error", fail);
     req.end();
   });
@@ -196,14 +199,27 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
   });
 
   let robotsBody = "";
-  const robotsResponse = await fetchRobotsPinned(startUrl, pinnedCache, req.policyOptions);
-  if (robotsResponse.status === 200) {
-    robotsBody = robotsResponse.body;
-    if (!evaluateRobotsTxt(robotsBody, startUrl)) {
-      throw new Error("The requested start page is disallowed by robots.txt");
+  const isLoopbackTarget = Boolean(req.policyOptions?.allowLoopbackDev && isLoopbackDevHost(startUrl.hostname));
+  try {
+    const robotsResponse = await fetchRobotsPinned(startUrl, pinnedCache, req.policyOptions);
+    if (robotsResponse.status === 200) {
+      if (!isLoopbackTarget || !robotsResponse.contentType || robotsResponse.contentType.includes("text/plain")) {
+        robotsBody = robotsResponse.body;
+        if (!evaluateRobotsTxt(robotsBody, startUrl)) {
+          throw new Error("The requested start page is disallowed by robots.txt");
+        }
+      }
+    } else if (
+      robotsResponse.status !== 404
+      && robotsResponse.status !== 410
+      && !(isLoopbackTarget && (robotsResponse.status === 403 || robotsResponse.status === 405))
+    ) {
+      throw new Error(`Could not verify robots.txt (HTTP ${robotsResponse.status})`);
     }
-  } else if (robotsResponse.status !== 404 && robotsResponse.status !== 410) {
-    throw new Error(`Could not verify robots.txt (HTTP ${robotsResponse.status})`);
+  } catch (err) {
+    if (!isLoopbackTarget || (err instanceof Error && err.message.includes("disallowed by robots.txt"))) {
+      throw err;
+    }
   }
 
   // Launch isolated Playwright Chromium context
@@ -355,6 +371,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
           waitUntil: "networkidle",
           timeout: budget.pageTimeoutMs
         });
+        await page.waitForTimeout(200);
       } catch (err) {
         if (navigationBlockError) {
           await context.close();
@@ -499,11 +516,20 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
         }
       }
 
+      const finalPageUrl = (() => {
+        try {
+          const current = page.url();
+          return current && /^https?:\/\//i.test(current) ? new URL(current) : item.url;
+        } catch {
+          return item.url;
+        }
+      })();
+
       pages.push({
-        url: item.url.toString(),
-        pathname: item.url.pathname || "/",
+        url: finalPageUrl.toString(),
+        pathname: finalPageUrl.pathname || "/",
         depth: item.depth,
-        title: extracted.title || item.url.hostname,
+        title: extracted.title || finalPageUrl.hostname,
         html: extracted.html.slice(0, budget.maxBytesPerPage),
         stylesheets: extracted.stylesheets,
         assets: extracted.assets,
