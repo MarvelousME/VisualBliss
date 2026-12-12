@@ -4,7 +4,7 @@ import { createConfiguredProvider, runAgentOrchestration, type AgentProgressEven
 import { WebsiteIRSchema } from "@visualbliss/shared";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
-import { applyProjectPatches, createProject } from "../../../../lib/project-service";
+import { appendToProject, applyProjectPatches, createProject } from "../../../../lib/project-service";
 
 export async function POST(request: NextRequest) {
   const principal = await authenticateRequest(request);
@@ -79,6 +79,24 @@ export async function POST(request: NextRequest) {
         estimatedCostUsd: result.estimatedCostUsd,
         events
       });
+    }
+
+    const appendToProjectId = typeof body?.appendToProjectId === "string" && body.appendToProjectId.trim()
+      ? body.appendToProjectId.trim()
+      : undefined;
+    if (appendToProjectId) {
+      const appended = await appendToProject(principal, appendToProjectId, result.website, `Resume Wizard AI append`);
+      if (appended) {
+        return NextResponse.json({
+          id: appended.project.id,
+          website: appended.website,
+          provider: provider.name,
+          runId: result.runId,
+          tokensUsed: result.tokensUsed,
+          estimatedCostUsd: result.estimatedCostUsd,
+          events
+        });
+      }
     }
 
     const saved = await createProject(principal, result.website, result.website.title);

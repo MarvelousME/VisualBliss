@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBlankWebsite, WebsiteIRSchema } from "../packages/shared/src";
+import { createBlankWebsite, mergeWebsiteIRAppend, WebsiteIRSchema } from "../packages/shared/src";
 import {
   createInitialWizardState,
   isBranchEnabled,
@@ -58,5 +58,28 @@ describe("VB-R11 Adaptive creation wizard resumable state & branch gating", () =
     expect(fresh.title).toBe("Fresh Brand Site");
     expect(JSON.stringify(fresh)).not.toContain("Aster & Oak");
     expect(JSON.stringify(fresh)).not.toContain("Build remarkable digital places.");
+  });
+
+  it("appends incoming sections, assets and tokens via Resume Wizard without duplicating identical content", () => {
+    const base = createBlankWebsite("Primary Site", true);
+    const incoming = createBlankWebsite("Added Section", true);
+    incoming.tokens.push({ id: "t-1", name: "accent", value: "#00ff88", category: "color", cssVar: "--accent", mode: "observed" });
+    incoming.assets.push({ id: "a-1", vaultAssetId: "vault-1", kind: "image", mimeType: "image/png", filename: "hero.png" });
+
+    const firstMerge = mergeWebsiteIRAppend(base, incoming);
+    expect(firstMerge.website.title).toBe("Primary Site");
+    expect(firstMerge.addedNodes).toBe(1);
+    expect(firstMerge.skippedDuplicates).toBe(0);
+    expect(firstMerge.addedAssets).toBe(1);
+    expect(firstMerge.addedTokens).toBe(1);
+    expect(firstMerge.website.root.children).toHaveLength(2);
+
+    // Repeating the exact same Resume Wizard append skips duplicate sections, assets and tokens
+    const secondMerge = mergeWebsiteIRAppend(firstMerge.website, incoming);
+    expect(secondMerge.addedNodes).toBe(0);
+    expect(secondMerge.skippedDuplicates).toBe(1);
+    expect(secondMerge.addedAssets).toBe(0);
+    expect(secondMerge.addedTokens).toBe(0);
+    expect(secondMerge.website.root.children).toHaveLength(2);
   });
 });

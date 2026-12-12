@@ -1074,3 +1074,174 @@ export const demoWebsite = (): WebsiteIR => {
     revisions: []
   };
 };
+
+function nodeContentFingerprint(node: WebsiteNode): string {
+  const cleanProps = { ...node.props };
+  delete cleanProps.domId;
+  return JSON.stringify({
+    type: node.type,
+    tagName: node.tagName,
+    props: cleanProps,
+    children: node.children.map(nodeContentFingerprint)
+  });
+}
+
+function remapSubtreeIds(
+  node: WebsiteNode,
+  usedIds: Set<string>,
+  idMap: Map<string, string>,
+  prefix: string
+): WebsiteNode {
+  let nextId = node.id;
+  if (!nextId || usedIds.has(nextId)) {
+    let n = 1;
+    const base = (node.id || prefix).replace(/[^a-zA-Z0-9_-]/g, "-");
+    while (usedIds.has(`${base}-${n}`)) n += 1;
+    nextId = `${base}-${n}`;
+  }
+  usedIds.add(nextId);
+  idMap.set(node.id, nextId);
+  return {
+    ...node,
+    id: nextId,
+    children: node.children.map((child) => remapSubtreeIds(child, usedIds, idMap, nextId))
+  };
+}
+
+/**
+ * Appends incoming WebsiteIR content (sections, extra pages, assets, tokens, components,
+ * motion timelines and integrations) onto an existing WebsiteIR WITHOUT duplicating existing
+ * sections, assets, tokens, components, or creating a duplicate project.
+ */
+export function mergeWebsiteIRAppend(currentInput: WebsiteIR, incomingInput: WebsiteIR): {
+  website: WebsiteIR;
+  addedNodes: number;
+  skippedDuplicates: number;
+  addedPages: number;
+  addedAssets: number;
+  addedTokens: number;
+} {
+  const current = WebsiteIRSchema.parse(structuredClone(currentInput));
+  const incoming = WebsiteIRSchema.parse(structuredClone(incomingInput));
+
+  const activeIdx = Math.max(0, current.pages.findIndex((p) => p.id === current.activePageId));
+  const activePage = current.pages[activeIdx];
+  const incomingPrimary = getActivePage(incoming);
+
+  const usedIds = new Set<string>();
+  for (const page of current.pages) {
+    for (const n of collectAllNodes(page.root)) usedIds.add(n.id);
+  }
+
+  const existingFingerprints = new Set<string>(
+    activePage.root.children.map(nodeContentFingerprint)
+  );
+  const idMap = new Map<string, string>();
+  let addedNodes = 0;
+  let skippedDuplicates = 0;
+
+  for (const child of incomingPrimary.root.children) {
+    const fp = nodeContentFingerprint(child);
+    if (existingFingerprints.has(fp)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    existingFingerprints.add(fp);
+    const remapped = remapSubtreeIds(child, usedIds, idMap, "appended");
+    activePage.root.children.push(remapped);
+    addedNodes += 1;
+  }
+
+  // Append any additional pages from incoming that don't already exist by route
+  const existingRoutes = new Set(current.pages.map((p) => p.route));
+  const existingPageIds = new Set(current.pages.map((p) => p.id));
+  let addedPages = 0;
+
+  for (const incPage of incoming.pages) {
+    if (incPage.id === incomingPrimary.id) continue;
+    if (existingRoutes.has(incPage.route)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    let pageId = incPage.id;
+    let counter = 1;
+    while (existingPageIds.has(pageId)) pageId = `${incPage.id}-${++counter}`;
+    existingPageIds.add(pageId);
+    existingRoutes.add(incPage.route);
+    const remappedRoot = remapSubtreeIds(incPage.root, usedIds, idMap, pageId);
+    current.pages.push({
+      ...incPage,
+      id: pageId,
+      isHome: false,
+      root: remappedRoot
+    });
+    addedPages += 1;
+  }
+
+  // Deduplicate & merge assets
+  const existingAssetKeys = new Set(
+    current.assets.map((a) => a.vaultAssetId || a.contentHash || a.originalUrl || a.id)
+  );
+  const existingAssetIds = new Set(current.assets.map((a) => a.id));
+  let addedAssets = 0;
+  for (const asset of incoming.assets) {
+    const dedupKey = asset.vaultAssetId || asset.contentHash || asset.originalUrl || asset.id;
+    if (existingAssetKeys.has(dedupKey)) continue;
+    existingAssetKeys.add(dedupKey);
+    let assetId = asset.id;
+    let c = 1;
+    while (existingAssetIds.has(assetId)) assetId = `${asset.id}-${++c}`;
+    existingAssetIds.add(assetId);
+    current.assets.push({ ...asset, id: assetId });
+    addedAssets += 1;
+  }
+
+  // Deduplicate & merge design tokens
+  const existingTokenKeys = new Set(
+    current.tokens.map((t) => `${t.category}:${t.cssVar ?? t.name}:${t.value.toLowerCase()}`)
+  );
+  const existingTokenIds = new Set(current.tokens.map((t) => t.id));
+  let addedTokens = 0;
+  for (const tok of incoming.tokens) {
+    const key = `${tok.category}:${tok.cssVar ?? tok.name}:${tok.value.toLowerCase()}`;
+    if (existingTokenKeys.has(key)) continue;
+    existingTokenKeys.add(key);
+    let tokId = tok.id;
+    let c = 1;
+    while (existingTokenIds.has(tokId)) tokId = `${tok.id}-${++c}`;
+    existingTokenIds.add(tokId);
+    current.tokens.push({ ...tok, id: tokId });
+    addedTokens += 1;
+  }
+
+  // Deduplicate & merge components
+  const existingCompNames = new Set(current.components.map((c) => c.name.toLowerCase()));
+  for (const comp of incoming.components) {
+    if (existingCompNames.has(comp.name.toLowerCase())) continue;
+    existingCompNames.add(comp.name.toLowerCase());
+    current.components.push(comp);
+  }
+
+  // Deduplicate & merge integrations
+  const existingIntIds = new Set(current.integrations.map((i) => i.id));
+  for (const integ of incoming.integrations) {
+    if (existingIntIds.has(integ.id)) continue;
+    existingIntIds.add(integ.id);
+    current.integrations.push(integ);
+  }
+
+  // Append customCss if present and not already included
+  if (incoming.customCss && (!current.customCss || !current.customCss.includes(incoming.customCss.slice(0, 120)))) {
+    current.customCss = [current.customCss, incoming.customCss].filter(Boolean).join("\n").slice(0, 1_500_000);
+  }
+
+  current.root = activePage.root;
+  return {
+    website: WebsiteIRSchema.parse(current),
+    addedNodes,
+    skippedDuplicates,
+    addedPages,
+    addedAssets,
+    addedTokens
+  };
+}

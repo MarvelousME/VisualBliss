@@ -51,6 +51,9 @@ export async function POST(request: NextRequest) {
 
   const mode = body?.mode === "http" ? "http" : "playwright";
   const authorized = body?.authorized === true;
+  const appendToProjectId = typeof body?.appendToProjectId === "string" && body.appendToProjectId.trim()
+    ? body.appendToProjectId.trim()
+    : undefined;
   if (mode === "playwright" && !authorized) {
     return NextResponse.json(
       { error: "Explicit authorization confirmation (authorized: true) is required before crawling a website" },
@@ -96,6 +99,7 @@ export async function POST(request: NextRequest) {
         mode: "playwright",
         status: "queued",
         authorized: true,
+        projectId: appendToProjectId ?? null,
         budget: toJson(budget),
         progress: toJson(initialProgress)
       }
@@ -161,7 +165,8 @@ export async function POST(request: NextRequest) {
     const imported = await importWebsiteFromUrl(principal, {
       pageUrl: response.url,
       html: response.body.toString("utf8"),
-      fallbackTitle: response.url.hostname
+      fallbackTitle: response.url.hostname,
+      appendToProjectId
     });
     return NextResponse.json(
       {

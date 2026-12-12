@@ -15,7 +15,7 @@ import {
 import type { Principal } from "./auth";
 import { getAssetStorage, type AssetStorageAdapter } from "./asset-storage";
 import { prisma } from "./prisma";
-import { createProject } from "./project-service";
+import { appendToProject, createProject } from "./project-service";
 import { fetchPublicUrl, validateSourceUrl } from "./safe-crawl";
 
 type HtmlNode = DefaultTreeAdapterTypes.Node;
@@ -36,6 +36,7 @@ export interface DeepUrlImportInput {
   extraStylesheets?: string[];
   observedViewports?: Partial<Record<"desktop" | "tablet" | "mobile", ObservedViewportStyle[]>>;
   fallbackTitle?: string;
+  appendToProjectId?: string;
   maxAssets?: number;
   maxAssetBytes?: number;
   maxTotalBytes?: number;
@@ -675,8 +676,19 @@ export async function importWebsiteFromUrl(
     }
   };
 
-  // 8. Save project & link ALL copied Asset Vault records to the project
-  const saved = await createProject(principal, websiteWithAssets, websiteWithAssets.title);
+  // 8. Save project (or append in-place when Resume Wizard supplies appendToProjectId — zero duplicate projects!)
+  let saved: { project: { id: string; name: string }; website: WebsiteIR };
+  if (input.appendToProjectId) {
+    const appended = await appendToProject(
+      principal,
+      input.appendToProjectId,
+      websiteWithAssets,
+      `Resume Wizard URL append (${input.pageUrl.hostname})`
+    );
+    saved = appended ?? (await createProject(principal, websiteWithAssets, websiteWithAssets.title));
+  } else {
+    saved = await createProject(principal, websiteWithAssets, websiteWithAssets.title);
+  }
 
   if (storedAssetIds.size > 0) {
     await prisma.projectAssetLink.createMany({

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { applyIRPatch, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR } from "@visualbliss/shared";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { applyIRPatch, collectAllNodes, createBlankWebsite, demoWebsite, getActivePage, type IRPatchOperation, type WebsiteIR, type WebsiteNode } from "@visualbliss/shared";
 import AdminConsoleModal from "../components/admin/AdminConsoleModal";
 import AssetVaultDrawer from "../components/assets/AssetVaultDrawer";
 import CreationWizard from "../components/wizard/CreationWizard";
@@ -24,9 +24,11 @@ type ProjectSummary = { id: string; name: string };
 function StudioWorkspaceContent() {
   const { notify, confirm } = useNotifications();
   const [website, setWebsite] = useState<WebsiteIR>(demoWebsite);
-  const [selected, setSelected] = useState("heading");
+  // Inspector is ONLY visible when an element is explicitly selected
+  const [selected, setSelected] = useState<string>("");
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [sidebarSection, setSidebarSection] = useState<"projects" | "pages" | "elements" | null>("elements");
+  const [motionOpen, setMotionOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [preview, setPreview] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [prompt, setPrompt] = useState("");
@@ -44,6 +46,7 @@ function StudioWorkspaceContent() {
   const [engineActions, setEngineActions] = useState<EditorActions | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardMode, setWizardMode] = useState<"new" | "append">("new");
   const [wizardFreshStart, setWizardFreshStart] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
@@ -111,10 +114,49 @@ function StudioWorkspaceContent() {
     })();
   }, []);
 
+  const activePage = useMemo(() => getActivePage(website), [website]);
+  const pageElements = useMemo(() => collectAllNodes(activePage.root), [activePage]);
+  const selectedNode = useMemo<WebsiteNode | null>(
+    () => (selected ? pageElements.find((n) => n.id === selected) ?? null : null),
+    [selected, pageElements]
+  );
+  const inspectorVisible = Boolean(selectedNode);
+
   const ensurePanelVisible = useCallback((panel: "left" | "right") => {
     if (panel === "left") setLeftOpen(true);
-    if (panel === "right") setRightOpen(true);
-  }, []);
+    if (panel === "right") {
+      setSelected((prev) => {
+        if (prev) return prev;
+        const first = activePage.root.children[0]?.children[0]?.id ?? activePage.root.children[0]?.id ?? activePage.root.id;
+        return first;
+      });
+    }
+  }, [activePage]);
+
+  function insertElementFromPalette(tool: string) {
+    if (tool === "Select") {
+      const first = activePage.root.children[0]?.children[0]?.id ?? activePage.root.children[0]?.id ?? activePage.root.id;
+      setSelected(first);
+      return;
+    }
+    const id = `${tool.toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+    const targetParentId = selectedNode && ["root", "section", "container", "form", "nav", "list"].includes(selectedNode.type)
+      ? selectedNode.id
+      : activePage.root.id;
+    const nodeTemplates: Record<string, WebsiteNode> = {
+      Section: { id, type: "section", tagName: "section", name: "Section", props: {}, styles: { base: { padding: "48px 6%" } }, children: [] },
+      Container: { id, type: "container", tagName: "div", name: "Container", props: {}, styles: { base: { display: "flex", gap: "16px", padding: "20px" } }, children: [] },
+      Text: { id, type: "text", tagName: "p", name: "Text", props: { text: "New paragraph copy" }, styles: { base: { fontSize: "16px", lineHeight: "1.6" } }, children: [] },
+      Image: { id, type: "image", tagName: "img", name: "Image", props: { src: "", alt: "New image" }, styles: { base: { maxWidth: "100%", borderRadius: "8px" } }, children: [] },
+      Button: { id, type: "button", tagName: "button", name: "Button", props: { text: "Call to action" }, styles: { base: { padding: "12px 22px", borderRadius: "8px", background: "#18201B", color: "#fff" } }, children: [] },
+      Form: { id, type: "form", tagName: "form", name: "Form", props: {}, styles: { base: { display: "grid", gap: "10px", maxWidth: "420px" } }, children: [] }
+    };
+    const newNode = nodeTemplates[tool];
+    if (!newNode) return;
+    applyPatch({ op: "insertNode", pageId: activePage.id, parentId: targetParentId, node: newNode });
+    setSelected(id);
+    setNotice(`Added ${tool} element`);
+  }
 
   function dismissTour() {
     if (typeof window !== "undefined") {
@@ -163,7 +205,7 @@ function StudioWorkspaceContent() {
       const loaded = data.project.ir as WebsiteIR;
       setWebsite(loaded);
       setSavedProjectId(projectId);
-      setSelected(loaded.root.children[0]?.children[0]?.id ?? loaded.root.children[0]?.id ?? loaded.root.id);
+      setSelected("");
       setHistory([]);
       setFuture([]);
       setNotice(`Opened ${data.project.name}`);
@@ -175,7 +217,14 @@ function StudioWorkspaceContent() {
   }
 
   function newProject() {
+    setWizardMode("new");
     setWizardFreshStart(true);
+    setWizardOpen(true);
+  }
+
+  function resumeWizard() {
+    setWizardMode("append");
+    setWizardFreshStart(false);
     setWizardOpen(true);
   }
 
@@ -214,7 +263,7 @@ function StudioWorkspaceContent() {
     // 3. Clear everything from the active workspace so only the new request shows
     setSavedProjectId(null);
     setWebsite(createBlankWebsite("Creating project...", false));
-    setSelected("root");
+    setSelected("");
     setPrompt("");
     setFuture([]);
     setEngineActions(null);
@@ -362,81 +411,206 @@ function StudioWorkspaceContent() {
 
   return (
     <main className="studio-shell">
-      <aside className={`left-panel ${leftOpen ? "" : "closed"}`}>
+      <aside className={`left-panel admin-style-sidebar ${leftOpen ? "" : "closed"}`}>
         <div className="brand">
           <span className="brand-mark">{brandConfig?.brandMark || "V"}</span>
           <strong>{brandConfig?.platformName || "VISUALBLISS"}</strong>
         </div>
-        <nav aria-label="Primary navigation">
+
+        <nav className="admin-side-nav" aria-label="Primary navigation">
           <div className="sidebar-cta-group" data-tour="new-project">
             <button
-              className="nav-row primary-cta"
+              className="admin-side-item primary-cta"
               data-tip="Create New Project"
               data-tip-desc="Opens the Creation Wizard (Manual, AI, URL Import, ZIP or Figma) and archives current work to history"
               onClick={newProject}
             >
-              <span>+ New project</span><small>Wizard</small>
+              <span className="side-item-label"><i>＋</i> New Project</span>
+              <span className="side-pill dark">Wizard</span>
             </button>
             <button
-              className="nav-row"
-              data-tip="Resume Creation Wizard"
-              data-tip-desc="Continue an in-progress creation or import draft"
-              onClick={() => { setWizardFreshStart(false); setWizardOpen(true); }}
+              className="admin-side-item"
+              data-tip="Resume Wizard (Append)"
+              data-tip-desc="Append sections, URLs, ZIPs or AI content directly into your current project without creating duplicates"
+              onClick={resumeWizard}
             >
-              <span>Resume Wizard</span><small>✦</small>
+              <span className="side-item-label"><i>✦</i> Resume Wizard</span>
+              <span className="side-pill">Append</span>
             </button>
           </div>
 
-          <p className="sidebar-label">PROJECTS</p>
-          <div className="project-list" data-tour="projects">
-            {projects.map((project) => (
-              <button className={`nav-row ${project.id === savedProjectId ? "active" : ""}`} key={project.id} onClick={() => void openProject(project.id)} disabled={busy}>
-                <span>{project.name}</span>
-              </button>
-            ))}
-          </div>
+          <p className="sidebar-label">WORKSPACE</p>
+          <div className="admin-side-group">
+            <button
+              type="button"
+              className={`admin-side-item ${sidebarSection === "projects" ? "active" : ""}`}
+              data-tour="projects"
+              data-tip="Saved Projects & History"
+              data-tip-desc="Switch between saved and archived projects"
+              onClick={() => setSidebarSection(sidebarSection === "projects" ? null : "projects")}
+            >
+              <span className="side-item-label"><i>▤</i> Projects</span>
+              <span className="side-pill">{projects.length}</span>
+            </button>
+            {sidebarSection === "projects" && (
+              <div className="admin-side-card project-list">
+                {projects.length === 0 ? (
+                  <small className="admin-muted">No saved projects yet.</small>
+                ) : (
+                  projects.map((project) => (
+                    <button
+                      className={`side-sub-row ${project.id === savedProjectId ? "active" : ""}`}
+                      key={project.id}
+                      onClick={() => void openProject(project.id)}
+                      disabled={busy}
+                    >
+                      <span>{project.name}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
 
-          <div data-tour="pages">
-            <PageManager
-              website={website}
-              onChange={(next, msg) => {
-                setHistory((items) => [...items, structuredClone(website)]);
-                setFuture([]);
-                setWebsite(next);
-                const nextActive = getActivePage(next);
-                setSelected(nextActive.root.children[0]?.children[0]?.id ?? nextActive.root.children[0]?.id ?? nextActive.root.id);
-                if (msg) setNotice(msg);
-              }}
-            />
+            <button
+              type="button"
+              className={`admin-side-item ${sidebarSection === "pages" ? "active" : ""}`}
+              data-tour="pages"
+              data-tip="Pages & SEO"
+              data-tip-desc="Add routes, switch active page, attach shared layouts & edit SEO"
+              onClick={() => setSidebarSection(sidebarSection === "pages" ? null : "pages")}
+            >
+              <span className="side-item-label"><i>❏</i> Pages &amp; SEO</span>
+              <span className="side-pill">{website.pages.length}</span>
+            </button>
+            {sidebarSection === "pages" && (
+              <div className="admin-side-card">
+                <PageManager
+                  website={website}
+                  onChange={(next, msg) => {
+                    setHistory((items) => [...items, structuredClone(website)]);
+                    setFuture([]);
+                    setWebsite(next);
+                    setSelected("");
+                    if (msg) setNotice(msg);
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Grouped Elements & Selected Elements */}
+            <button
+              type="button"
+              className={`admin-side-item ${sidebarSection === "elements" ? "active" : ""}`}
+              data-tour="elements-group"
+              data-tip="Elements & Selected Elements"
+              data-tip-desc="Select elements to open the Inspector or add new elements to the page"
+              onClick={() => setSidebarSection(sidebarSection === "elements" ? null : "elements")}
+            >
+              <span className="side-item-label"><i>◰</i> Elements &amp; Selection</span>
+              <span className="side-pill">{selectedNode ? "1 sel" : pageElements.length}</span>
+            </button>
+            {sidebarSection === "elements" && (
+              <div className="admin-side-card elements-grouped-card" aria-label="Elements and Selected Elements">
+                <div className="selected-elements-block">
+                  <div className="grouped-subhead">
+                    <span>SELECTED ELEMENTS</span>
+                    {selectedNode && (
+                      <button
+                        type="button"
+                        className="deselect-mini-btn"
+                        data-tip="Clear Selection"
+                        data-tip-desc="Deselect element and hide the Inspector for maximum preview space"
+                        onClick={() => setSelected("")}
+                      >
+                        Deselect ×
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    aria-label="Selected element"
+                    value={selected}
+                    onChange={(e) => setSelected(e.target.value)}
+                  >
+                    <option value="">None (Inspector hidden)</option>
+                    {pageElements.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name || n.type} (#{n.id})
+                      </option>
+                    ))}
+                  </select>
+                  {selectedNode ? (
+                    <div className="selected-chip">
+                      <span><code>&lt;{selectedNode.tagName || selectedNode.type}&gt;</code> #{selectedNode.id}</span>
+                      <small>Inspector open</small>
+                    </div>
+                  ) : (
+                    <small className="admin-muted">Select an element to open the Inspector.</small>
+                  )}
+                </div>
+
+                <div className="elements-palette-block">
+                  <div className="grouped-subhead">
+                    <span>ELEMENTS</span>
+                    <small>Click or drag</small>
+                  </div>
+                  <div className="elements-grid">
+                    {tools.map((tool) => (
+                      <button
+                        key={tool}
+                        type="button"
+                        draggable
+                        data-tip={tool === "Select" ? "Select Element" : `Add ${tool}`}
+                        data-tip-desc={tool === "Select" ? "Select an element to inspect" : `Click to append a ${tool} or drag onto canvas`}
+                        onClick={() => insertElementFromPalette(tool)}
+                        onDragStart={(event) => event.dataTransfer.setData("text/plain", tool)}
+                      >
+                        {tool}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <p className="sidebar-label">LIBRARY &amp; VAULT</p>
-          <div data-tour="libraries">
-            <button className="nav-row" data-tip="Templates Library" data-tip-desc="Insert curated sections and page starters" onClick={() => setLibraryKind("section")}><span>Templates</span><small>⊞</small></button>
-            <button className="nav-row" data-tip="Reusable Components" data-tip-desc="Insert and manage synced components across pages" onClick={() => setLibraryKind("component")}><span>Components</span><small>{website.components.length}</small></button>
-            <button className="nav-row" data-tour="assets" data-tip="Asset Vault" data-tip-desc="Browse all uploaded & imported CSS, JS, images, fonts, SVGs & media" onClick={() => setVaultOpen(true)}><span>Assets</span><small>{website.assets.length}</small></button>
-            <button className="nav-row" data-tip="Framework Integrations" data-tip-desc="Enable Tailwind, Bootstrap, GSAP, Framer Motion or Three.js" onClick={() => setIntegrationsOpen(true)}><span>Integrations</span><small>{website.integrations.length}</small></button>
+          <div className="admin-side-group" data-tour="libraries">
+            <button className="admin-side-item" data-tip="Templates Library" data-tip-desc="Insert curated sections and page starters" onClick={() => setLibraryKind("section")}>
+              <span className="side-item-label"><i>⊞</i> Templates</span>
+              <span className="side-pill">Browse</span>
+            </button>
+            <button className="admin-side-item" data-tip="Reusable Components" data-tip-desc="Insert and manage synced components across pages" onClick={() => setLibraryKind("component")}>
+              <span className="side-item-label"><i>❖</i> Components</span>
+              <span className="side-pill">{website.components.length}</span>
+            </button>
+            <button className="admin-side-item" data-tour="assets" data-tip="Asset Vault" data-tip-desc="Browse all uploaded & imported CSS, JS, images, fonts, SVGs & media" onClick={() => setVaultOpen(true)}>
+              <span className="side-item-label"><i>▣</i> Assets</span>
+              <span className="side-pill">{website.assets.length}</span>
+            </button>
+            <button className="admin-side-item" data-tip="Framework Integrations" data-tip-desc="Enable Tailwind, Bootstrap, GSAP, Framer Motion or Three.js" onClick={() => setIntegrationsOpen(true)}>
+              <span className="side-item-label"><i>⚡</i> Integrations</span>
+              <span className="side-pill">{website.integrations.length}</span>
+            </button>
           </div>
 
           {currentUser?.role === "ADMIN" && (
             <>
               <p className="sidebar-label">SAAS ADMINISTRATION</p>
-              <button
-                className="nav-row admin-nav-trigger"
-                data-tour="admin-console"
-                data-tip="SaaS Admin & Solution Settings"
-                data-tip-desc="Manage users, RBAC, bespoke white-label branding, AI keys, billing, security & POPIA audit logs"
-                onClick={() => setAdminOpen(true)}
-              >
-                <span>Admin &amp; Settings</span><small>⚙</small>
-              </button>
+              <div className="admin-side-group">
+                <button
+                  className="admin-side-item admin-nav-trigger"
+                  data-tour="admin-console"
+                  data-tip="SaaS Admin & Solution Settings"
+                  data-tip-desc="Manage users, RBAC, bespoke white-label branding, AI keys, billing, security & POPIA audit logs"
+                  onClick={() => setAdminOpen(true)}
+                >
+                  <span className="side-item-label"><i>⚙</i> Admin &amp; Settings</span>
+                  <span className="side-pill accent">Admin</span>
+                </button>
+              </div>
             </>
           )}
         </nav>
-        <div className="toolbox">
-          <p>ELEMENTS</p>
-          {tools.map((tool) => <button key={tool} draggable onDragStart={(event) => event.dataTransfer.setData("text/plain", tool)}>{tool}</button>)}
-        </div>
       </aside>
 
       <section className="workspace">
@@ -487,7 +661,20 @@ function StudioWorkspaceContent() {
               </select>
               <button className="publish" data-tip="Publish to WordPress" data-tip-desc="Idempotently sync this project to your WordPress site" onClick={() => void publishProject()} disabled={busy}>Publish to WordPress</button>
             </div>
-            <button className="icon-button" aria-label="Toggle inspector" data-tip="Toggle Inspector" data-tip-desc="Show or hide the responsive visual inspector" onClick={() => setRightOpen((value) => !value)}>◫</button>
+            <button
+              className={`icon-button ${inspectorVisible ? "active" : ""}`}
+              aria-label="Toggle inspector"
+              data-tip={inspectorVisible ? "Close Inspector" : "Select Element to Inspect"}
+              data-tip-desc={inspectorVisible ? "Deselect element and expand preview" : "Select first element to open Inspector"}
+              onClick={() => {
+                if (inspectorVisible) {
+                  setSelected("");
+                } else {
+                  const first = activePage.root.children[0]?.children[0]?.id ?? activePage.root.children[0]?.id ?? activePage.root.id;
+                  setSelected(first);
+                }
+              }}
+            >◫</button>
             <button className="icon-button" aria-label="Sign out" data-tip="Sign Out" data-tip-desc="End your current authenticated Studio session" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); window.location.replace("/login"); }}>↪</button>
           </div>
         </header>
@@ -512,42 +699,63 @@ function StudioWorkspaceContent() {
           onActions={setEngineActions}
         />
 
-        <div className="prompt-bar" data-tour="prompt-bar">
-          <span>✦</span>
-          <input value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe a section, page or entire website..." onKeyDown={(event) => event.key === "Enter" && void generate()} />
-          <button onClick={() => void generate()} disabled={busy}>Generate</button>
-        </div>
+        <div className="bottom-dock">
+          <div className="prompt-bar" data-tour="prompt-bar">
+            <span>✦</span>
+            <input value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe a section, page or entire website..." onKeyDown={(event) => event.key === "Enter" && void generate()} />
+            <button onClick={() => void generate()} disabled={busy}>Generate</button>
+            <button
+              type="button"
+              className={`motion-toggle-btn ${motionOpen ? "active" : ""}`}
+              data-tour="motion-studio"
+              data-tip="Motion Studio"
+              data-tip-desc="Expand or collapse keyframe & ScrollTrigger animation timeline"
+              onClick={() => setMotionOpen((open) => !open)}
+            >
+              Motion {motionOpen ? "▼" : "▲"}
+            </button>
+          </div>
 
-        <div data-tour="motion-studio">
-          <MotionStudio
-            website={website}
-            selectedNodeId={selected}
-            onPatch={applyPatch}
-          />
+          {motionOpen && (
+            <div className="motion-drawer-wrap">
+              <MotionStudio
+                website={website}
+                selectedNodeId={selected || activePage.root.id}
+                onPatch={applyPatch}
+              />
+            </div>
+          )}
         </div>
       </section>
 
-      <aside className={`right-panel ${rightOpen ? "" : "closed"}`} data-tour="inspector">
-        <VisualInspector
-          website={website}
-          selectedNodeId={selected}
-          onSelect={setSelected}
-          onPatch={applyPatch}
-          onClose={() => setRightOpen((value) => !value)}
-        />
+      <aside className={`right-panel ${inspectorVisible ? "" : "closed"}`} data-tour="inspector">
+        {inspectorVisible && (
+          <VisualInspector
+            website={website}
+            selectedNodeId={selected}
+            onSelect={setSelected}
+            onPatch={applyPatch}
+            onClose={() => setSelected("")}
+          />
+        )}
       </aside>
 
       {wizardOpen && (
         <CreationWizard
           figmaEnabled={figmaConnected}
           freshStart={wizardFreshStart}
-          onBeforeCreate={archiveAndClearBeforeCreate}
+          mode={wizardMode}
+          currentProjectId={savedProjectId}
+          currentWebsite={website}
+          onBeforeCreate={wizardMode === "new" ? archiveAndClearBeforeCreate : undefined}
           onClose={() => { setWizardOpen(false); setWizardFreshStart(false); }}
-          onProjectCreated={(id, createdSite, msg) => {
-            setSavedProjectId(id);
+          onProjectCreated={(id, createdSite, msg, appended) => {
+            if (appended) {
+              setHistory((items) => [...items, structuredClone(website)]);
+            }
+            if (id) setSavedProjectId(id);
             setWebsite(createdSite);
-            const active = getActivePage(createdSite);
-            setSelected(active.root.children[0]?.children[0]?.id ?? active.root.children[0]?.id ?? active.root.id);
+            setSelected("");
             setFuture([]);
             setWorkspaceEpoch((epoch) => epoch + 1);
             setWizardOpen(false);

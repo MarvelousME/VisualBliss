@@ -4,6 +4,7 @@ import {
   AnyWebsiteIRSchema,
   WebsiteIRSchema,
   applyIRPatches,
+  mergeWebsiteIRAppend,
   migrateIRv1ToV2,
   validateWebsiteIRIntegrity,
   type IRPatchOperation,
@@ -90,6 +91,25 @@ export async function updateProject(principal: Principal, projectId: string, web
     return updated;
   });
   return { project, website: normalized };
+}
+
+export async function appendToProject(
+  principal: Principal,
+  projectId: string,
+  incomingWebsite: WebsiteIR,
+  label = "Resume Wizard append"
+) {
+  const existing = await prisma.project.findFirst({
+    where: { id: projectId, tenantId: principal.tenantId },
+    select: { id: true, name: true, ir: true }
+  });
+  if (!existing) return null;
+
+  const currentIR = WebsiteIRSchema.parse(existing.ir);
+  const merged = mergeWebsiteIRAppend(currentIR, incomingWebsite);
+  const updated = await updateProject(principal, projectId, merged.website, existing.name, label);
+  if (!updated) return null;
+  return { ...updated, mergeStats: merged };
 }
 
 /**

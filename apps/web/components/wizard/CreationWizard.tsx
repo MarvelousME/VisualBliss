@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createBlankWebsite, type WebsiteIR } from "@visualbliss/shared";
+import { createBlankWebsite, mergeWebsiteIRAppend, type WebsiteIR } from "@visualbliss/shared";
 import {
   WIZARD_STORAGE_KEY,
   createInitialWizardState,
@@ -15,18 +15,26 @@ import {
 interface CreationWizardProps {
   figmaEnabled?: boolean;
   freshStart?: boolean;
+  /** When "append" (Resume Wizard), appends content into the current project without creating a duplicate project. */
+  mode?: "new" | "append";
+  currentProjectId?: string | null;
+  currentWebsite?: WebsiteIR;
   onBeforeCreate?: () => Promise<void> | void;
-  onProjectCreated(projectId: string, website: WebsiteIR, message: string): void;
+  onProjectCreated(projectId: string | null, website: WebsiteIR, message: string, appended?: boolean): void;
   onClose(): void;
 }
 
 export default function CreationWizard({
   figmaEnabled = false,
   freshStart = false,
+  mode = "new",
+  currentProjectId = null,
+  currentWebsite,
   onBeforeCreate,
   onProjectCreated,
   onClose
 }: CreationWizardProps) {
+  const isAppendMode = mode === "append" && Boolean(currentWebsite);
   const [state, setState] = useState<WizardDraftState>(() => {
     if (freshStart) {
       if (typeof window !== "undefined") window.localStorage.removeItem(WIZARD_STORAGE_KEY);
@@ -94,15 +102,54 @@ export default function CreationWizard({
 
     const controller = new AbortController();
     abortRef.current = controller;
-    update({ status: "running", error: null, progressMessage: "Archiving previous workspace to history and clearing canvas..." });
+    update({
+      status: "running",
+      error: null,
+      progressMessage: isAppendMode
+        ? `Appending ${state.branch} content into "${currentWebsite?.title ?? "current project"}"...`
+        : "Archiving previous workspace to history and clearing canvas..."
+    });
 
     try {
-      await onBeforeCreate?.();
-      update({ progressMessage: `Starting ${state.branch} workflow...` });
+      if (!isAppendMode) {
+        await onBeforeCreate?.();
+      }
+      update({ progressMessage: isAppendMode ? `Running ${state.branch} append workflow...` : `Starting ${state.branch} workflow...` });
 
       if (state.branch === "manual") {
-        const title = state.projectTitle.trim() || "Untitled Website";
+        const title = state.projectTitle.trim() || (isAppendMode ? "New Section" : "Untitled Website");
         const site = createBlankWebsite(title, true);
+
+        if (isAppendMode && currentWebsite) {
+          const merged = mergeWebsiteIRAppend(currentWebsite, site);
+          if (currentProjectId) {
+            const res = await fetch(`/api/projects/${currentProjectId}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                website: merged.website,
+                name: currentWebsite.title,
+                label: `Resume Wizard append: ${title}`
+              })
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(data?.error ?? "Could not append to current project");
+            clearDraft();
+            const note = merged.addedNodes > 0
+              ? `Appended "${title}" into "${currentWebsite.title}" (no duplicate project created)`
+              : `Section "${title}" already exists in "${currentWebsite.title}" (deduplicated)`;
+            onProjectCreated(currentProjectId, data.website ?? merged.website, note, true);
+            return;
+          }
+          clearDraft();
+          const note = merged.addedNodes > 0
+            ? `Appended "${title}" into "${currentWebsite.title}"`
+            : `Section "${title}" already exists in "${currentWebsite.title}" (deduplicated)`;
+          onProjectCreated(null, merged.website, note, true);
+          return;
+        }
+
         const res = await fetch("/api/projects", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -112,7 +159,7 @@ export default function CreationWizard({
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "Could not create manual project");
         clearDraft();
-        onProjectCreated(data.id, data.project, `Created manual project "${title}"`);
+        onProjectCreated(data.id, data.project, `Created manual project "${title}"`, false);
         return;
       }
 
@@ -123,12 +170,25 @@ export default function CreationWizard({
           method: "POST",
           headers: { "content-type": "application/json" },
           signal: controller.signal,
-          body: JSON.stringify({ prompt: state.aiPrompt.trim() })
+          body: JSON.stringify({
+            prompt: state.aiPrompt.trim(),
+            ...(isAppendMode && currentProjectId ? { appendToProjectId: currentProjectId } : {})
+          })
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "AI generation failed");
         clearDraft();
-        onProjectCreated(data.id, data.website, "AI website created");
+        if (isAppendMode && currentWebsite && !currentProjectId) {
+          const merged = mergeWebsiteIRAppend(currentWebsite, data.website);
+          onProjectCreated(null, merged.website, `Appended AI content into "${currentWebsite.title}"`, true);
+          return;
+        }
+        onProjectCreated(
+          data.id,
+          data.website,
+          isAppendMode ? `Appended AI content into "${currentWebsite?.title ?? "project"}"` : "AI website created",
+          isAppendMode
+        );
         return;
       }
 
@@ -137,12 +197,19 @@ export default function CreationWizard({
         if (!state.urlAuthorized) throw new Error("Confirm you are authorized to capture this website");
         update({ progressMessage: "Capturing full page, CSS, inline styles, JS, media, fonts & design system..." });
 
+        const appendTarget = isAppendMode && currentProjectId ? currentProjectId : undefined;
         // Prefer full Playwright capture worker when available; fall back seamlessly to deep HTTP+Asset+Design-System import
         const pwRes = await fetch("/api/import/url", {
           method: "POST",
           headers: { "content-type": "application/json" },
           signal: controller.signal,
-          body: JSON.stringify({ url: state.sourceUrl.trim(), authorized: true, mode: "playwright", budget: { maxPages: 1 } })
+          body: JSON.stringify({
+            url: state.sourceUrl.trim(),
+            authorized: true,
+            mode: "playwright",
+            budget: { maxPages: 1 },
+            ...(appendTarget ? { appendToProjectId: appendTarget } : {})
+          })
         });
         const pwData = await pwRes.json().catch(() => null);
 
@@ -171,12 +238,21 @@ export default function CreationWizard({
                   ? ` (${summary.totalAssetsCopied ?? site.assets.length} assets, ${summary.designTokensCount ?? site.tokens.length} design tokens)`
                   : ` (${site.assets.length} assets, ${site.tokens.length} design tokens)`;
                 clearDraft();
-                onProjectCreated(pollData.job.projectId, site, `Imported ${state.sourceUrl}${detail}`);
+                if (isAppendMode && currentWebsite && !currentProjectId) {
+                  const merged = mergeWebsiteIRAppend(currentWebsite, site);
+                  onProjectCreated(null, merged.website, `Appended ${state.sourceUrl}${detail}`, true);
+                  return;
+                }
+                onProjectCreated(
+                  pollData.job.projectId,
+                  site,
+                  isAppendMode ? `Appended ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}` : `Imported ${state.sourceUrl}${detail}`,
+                  isAppendMode
+                );
                 return;
               }
             }
             if (jobStatus === "failed" || jobStatus === "cancelled") {
-              // Fall back to deep HTTP import if headless capture failed (e.g., Chromium/worker error)
               break;
             }
           }
@@ -188,7 +264,12 @@ export default function CreationWizard({
           method: "POST",
           headers: { "content-type": "application/json" },
           signal: controller.signal,
-          body: JSON.stringify({ url: state.sourceUrl.trim(), authorized: true, mode: "http" })
+          body: JSON.stringify({
+            url: state.sourceUrl.trim(),
+            authorized: true,
+            mode: "http",
+            ...(appendTarget ? { appendToProjectId: appendTarget } : {})
+          })
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "URL import failed");
@@ -197,7 +278,17 @@ export default function CreationWizard({
           ? ` (${summary.totalAssetsCopied ?? 0} assets copied, ${summary.designTokensCount ?? 0} design tokens)`
           : "";
         clearDraft();
-        onProjectCreated(data.id, data.website, `Imported ${state.sourceUrl}${detail}`);
+        if (isAppendMode && currentWebsite && !currentProjectId) {
+          const merged = mergeWebsiteIRAppend(currentWebsite, data.website);
+          onProjectCreated(null, merged.website, `Appended ${state.sourceUrl}${detail}`, true);
+          return;
+        }
+        onProjectCreated(
+          data.id,
+          data.website,
+          isAppendMode ? `Appended ${state.sourceUrl} into "${currentWebsite?.title ?? "project"}"${detail}` : `Imported ${state.sourceUrl}${detail}`,
+          isAppendMode
+        );
         return;
       }
 
@@ -206,6 +297,7 @@ export default function CreationWizard({
         update({ progressMessage: `Scanning and importing ${zipFile.name}...` });
         const form = new FormData();
         form.set("file", zipFile);
+        if (isAppendMode && currentProjectId) form.set("appendToProjectId", currentProjectId);
         const res = await fetch("/api/import/zip", {
           method: "POST",
           signal: controller.signal,
@@ -214,7 +306,19 @@ export default function CreationWizard({
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error ?? "ZIP import failed");
         clearDraft();
-        onProjectCreated(data.id, data.website, `Imported ${data.framework} ZIP (${data.entries} entries)`);
+        if (isAppendMode && currentWebsite && !currentProjectId) {
+          const merged = mergeWebsiteIRAppend(currentWebsite, data.website);
+          onProjectCreated(null, merged.website, `Appended ${data.framework} ZIP into "${currentWebsite.title}"`, true);
+          return;
+        }
+        onProjectCreated(
+          data.id,
+          data.website,
+          isAppendMode
+            ? `Appended ${data.framework} ZIP (${data.entries} entries) into "${currentWebsite?.title ?? "project"}"`
+            : `Imported ${data.framework} ZIP (${data.entries} entries)`,
+          isAppendMode
+        );
         return;
       }
 
@@ -259,7 +363,14 @@ export default function CreationWizard({
     <div className="studio-modal-backdrop" role="dialog" aria-label="Adaptive Creation Wizard">
       <div className="studio-modal">
         <div className="studio-modal-header">
-          <strong>Create Website — Adaptive Wizard</strong>
+          <div>
+            <strong>{isAppendMode ? `Resume Wizard — Append to "${currentWebsite?.title}"` : "Create Website — Adaptive Wizard"}</strong>
+            {isAppendMode && (
+              <small className="admin-subtitle">
+                Appends new sections, pages, assets &amp; tokens into your active project without creating a duplicate project.
+              </small>
+            )}
+          </div>
           <button type="button" onClick={onClose} aria-label="Close wizard">×</button>
         </div>
 
@@ -364,7 +475,7 @@ export default function CreationWizard({
             disabled={state.status === "running" || !isBranchEnabled(state.branch, figmaEnabled)}
             onClick={() => void executeBranch()}
           >
-            {state.status === "running" ? "Working..." : "Create project"}
+            {state.status === "running" ? "Working..." : isAppendMode ? "Append to project" : "Create project"}
           </button>
         </div>
       </div>

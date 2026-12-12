@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { importZipArchive } from "@visualbliss/importers";
 import { authenticateRequest, hasRole, sameOriginForCookieMutation } from "../../../../lib/auth";
 import { prisma } from "../../../../lib/prisma";
-import { createProject } from "../../../../lib/project-service";
+import { appendToProject, createProject } from "../../../../lib/project-service";
 import { readRequestBodyWithinLimit } from "../../../../lib/read-limited-body";
 
 const archiveLimit = 100 * 1024 * 1024;
@@ -77,7 +77,13 @@ export async function POST(request: NextRequest) {
       item.ref.vaultAssetId = dbAsset.id;
     }
 
-    const saved = await createProject(principal, imported.website, imported.website.title);
+    const appendToProjectId = typeof form.get("appendToProjectId") === "string"
+      ? String(form.get("appendToProjectId")).trim() || undefined
+      : undefined;
+    const saved = appendToProjectId
+      ? (await appendToProject(principal, appendToProjectId, imported.website, "Resume Wizard ZIP append"))
+        ?? (await createProject(principal, imported.website, imported.website.title))
+      : await createProject(principal, imported.website, imported.website.title);
     return NextResponse.json({
       id: saved.project.id,
       website: saved.website,

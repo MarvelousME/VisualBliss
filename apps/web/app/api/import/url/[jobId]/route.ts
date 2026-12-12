@@ -56,7 +56,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
           let projectId = job.projectId;
           let importedWebsite: unknown = undefined;
           let importSummary: unknown = undefined;
-          if (data.job.status === "completed" && !projectId && data.job.result?.pages?.[0]) {
+          if (data.job.status === "completed" && data.job.result?.pages?.[0]) {
             const firstPage = data.job.result.pages[0];
             const pageUrl = new URL(firstPage.url ?? job.url);
             const imported = await importWebsiteFromUrl(principal, {
@@ -68,7 +68,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
                 tablet: firstPage.viewports?.tablet?.computedStyles,
                 mobile: firstPage.viewports?.mobile?.computedStyles
               },
-              fallbackTitle: firstPage.title || pageUrl.hostname
+              fallbackTitle: firstPage.title || pageUrl.hostname,
+              appendToProjectId: projectId ?? undefined
             });
             projectId = imported.projectId;
             importedWebsite = imported.website;
