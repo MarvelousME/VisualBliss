@@ -339,15 +339,15 @@ export const FEATURE_GUIDE_FLOWS: FeatureGuideFlow[] = [
   },
   {
     id: "find-library",
-    title: "Templates, Reusable Components & Framework Integrations",
+    title: "Element Presets (FreeFrontend), Templates, Components & Integrations",
     category: "Assets & Library",
-    keywords: ["template", "templates", "component", "components", "library", "tailwind", "bootstrap", "threejs", "three.js", "framer", "integrations"],
+    keywords: ["preset", "presets", "freefrontend", "element presets", "css buttons", "hover effects", "template", "templates", "component", "components", "library", "tailwind", "bootstrap", "threejs", "three.js", "framer", "integrations"],
     steps: [
       {
         id: "lib-1",
         selector: '[data-tour="libraries"]',
-        title: "Templates, Components & Integrations",
-        description: "Insert pre-built sections from Templates, reuse synced Components across pages, or enable Tailwind, Bootstrap, GSAP, Framer Motion & Three.js under Integrations.",
+        title: "Element Presets, Templates, Components & Integrations",
+        description: "Open Element Presets to apply hundreds of locally crawled FreeFrontend HTML/CSS/JS presets directly onto your selected element, insert pre-built sections from Templates, reuse synced Components, or enable Tailwind, Bootstrap, GSAP, Framer Motion & Three.js.",
         ensureVisible: "left"
       }
     ]

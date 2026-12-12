@@ -10,6 +10,7 @@ import EditorWorkspace from "../components/editors/EditorWorkspace";
 import type { EditorActions, StudioEditorMode } from "../components/editors/EditorContract";
 import VisualInspector from "../components/inspector/VisualInspector";
 import IntegrationsDrawer from "../components/integrations/IntegrationsDrawer";
+import ElementPresetsDrawer from "../components/library/ElementPresetsDrawer";
 import LibraryDrawer from "../components/library/LibraryDrawer";
 import AiAnimationGenerator, { getTimelinesForNode } from "../components/motion/AiAnimationGenerator";
 import MotionStudio from "../components/motion/MotionStudio";
@@ -54,6 +55,8 @@ function StudioWorkspaceContent() {
   const [wizardFreshStart, setWizardFreshStart] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [libraryKind, setLibraryKind] = useState<"section" | "component" | null>(null);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presetsCount, setPresetsCount] = useState<number>(0);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [fullPageOpen, setFullPageOpen] = useState(false);
@@ -106,6 +109,11 @@ function StudioWorkspaceContent() {
         if (figmaRes?.ok) {
           const figmaStatus = await figmaRes.json().catch(() => null);
           setFigmaConnected(Boolean(figmaStatus?.connected));
+        }
+        const presetsRes = await fetch("/api/presets?limit=1").catch(() => null);
+        if (presetsRes?.ok) {
+          const presetsData = await presetsRes.json().catch(() => null);
+          setPresetsCount(Number(presetsData?.meta?.totalPresets ?? 0));
         }
         // Automatically launch the interactive onboarding tour on initial open (can be cancelled anytime)
         if (typeof window !== "undefined" && !window.localStorage.getItem(TOUR_STORAGE_KEY)) {
@@ -622,6 +630,17 @@ function StudioWorkspaceContent() {
                       <span>✦ Open Animation Generator</span>
                       <span className="side-pill dark">GSAP</span>
                     </button>
+                    <button
+                      type="button"
+                      className="ai-anim-launch-btn presets-launch-btn"
+                      data-tour="element-presets"
+                      data-tip="Apply Crawled Element Presets"
+                      data-tip-desc="Browse all imported FreeFrontend HTML/CSS/JS presets & apply directly onto your selected element"
+                      onClick={() => setPresetsOpen(true)}
+                    >
+                      <span>◈ Element Presets</span>
+                      <span className="side-pill">{presetsCount > 0 ? presetsCount : "Browse"}</span>
+                    </button>
                     <div className="ai-anim-quick-presets" aria-label="Quick local GSAP presets">
                       {["fade-slide-up", "hero-text-reveal", "hover-scale", "scroll-card-stagger"].map((pid) => {
                         const preset = GSAP_ANIMATION_PRESETS.find((p) => p.id === pid);
@@ -690,6 +709,10 @@ function StudioWorkspaceContent() {
             <button className="admin-side-item" data-tip="Templates Library" data-tip-desc="Insert curated sections and page starters" onClick={() => setLibraryKind("section")}>
               <span className="side-item-label"><i>⊞</i> Templates</span>
               <span className="side-pill">Browse</span>
+            </button>
+            <button className="admin-side-item" data-tip="Element Presets (FreeFrontend)" data-tip-desc="Apply hundreds of locally imported HTML/CSS/JS presets directly onto any selected element" onClick={() => setPresetsOpen(true)}>
+              <span className="side-item-label"><i>◈</i> Element Presets</span>
+              <span className="side-pill accent">{presetsCount > 0 ? presetsCount : "Load"}</span>
             </button>
             <button className="admin-side-item" data-tip="Reusable Components" data-tip-desc="Insert and manage synced components across pages" onClick={() => setLibraryKind("component")}>
               <span className="side-item-label"><i>❖</i> Components</span>
@@ -888,6 +911,21 @@ function StudioWorkspaceContent() {
             setWebsite(next);
             setNotice(msg);
           }}
+        />
+      )}
+
+      {presetsOpen && (
+        <ElementPresetsDrawer
+          website={website}
+          selectedNode={selectedNode}
+          multiSelectedIds={multiSelectedIds}
+          onWebsiteChange={(next, msg) => {
+            setHistory((items) => [...items, structuredClone(website)]);
+            setFuture([]);
+            setWebsite(next);
+            setNotice(msg);
+          }}
+          onClose={() => setPresetsOpen(false)}
         />
       )}
 
