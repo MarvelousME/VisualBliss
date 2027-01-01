@@ -1,3 +1,4 @@
+import { Archive, sweep } from "./mirror";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import {
@@ -47,6 +48,7 @@ export interface ViewportCapture {
   height: number;
   computedStyles: CapturedElementStyle[];
   screenshotBase64?: string;
+  animations?: { target: string; state: string; duration: string; frames: number }[];
 }
 
 export interface CapturedPageSnapshot {
@@ -83,6 +85,7 @@ export interface CaptureRequest {
 }
 
 export interface CaptureResult {
+  mirror?: { id: string; resources: number; uniqueBodies: number };
   startUrl: string;
   pages: CapturedPageSnapshot[];
   totalBytes: number;
@@ -165,6 +168,13 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
   }
   const startedAt = new Date().toISOString();
   const budget = clampCaptureBudget(req.budget);
+  const archive = new Archive();
+  const large = process.env.VISUALBLISS_LARGE_MIRRORS === "true";
+  if (large) {
+    if(req.budget?.maxBytesPerPage === undefined) budget.maxBytesPerPage = 48 * 1024 ** 2;
+    if(req.budget?.maxTotalBytes === undefined) budget.maxTotalBytes = 160 * 1024 ** 2;
+    if(req.budget?.maxResourcesPerPage === undefined) budget.maxResourcesPerPage = 1000;
+  }
   const pinnedCache = new Map<string, string>();
   const blockedRequests: Array<{ url: string; reason: string }> = [];
   const warnings: string[] = [];
@@ -230,7 +240,6 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
       "--no-sandbox",
       "--disable-setuid-sandbox",
       "--disable-dev-shm-usage",
-      "--disable-gpu",
       "--disable-background-networking",
       "--disable-default-apps",
       "--disable-extensions"
@@ -277,10 +286,14 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
       const context = await browser.newContext({
         viewport: { width: CAPTURE_VIEWPORTS[0].width, height: CAPTURE_VIEWPORTS[0].height },
         javaScriptEnabled: true,
+        serviceWorkers: "block",
+        acceptDownloads: false,
         ignoreHTTPSErrors: false,
         userAgent: "VisualBlissBot/2.0 (+authorized website capture)"
       });
 
+      await context.routeWebSocket("**/*", ws => ws.close());
+      const pageDeadline = Math.min(jobDeadline, Date.now()+budget.pageTimeoutMs);
       let pageBytes = 0;
       let pageResources = 0;
       let navigationBlockError: string | null = null;
@@ -289,7 +302,12 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
         const request = route.request();
         const reqUrlStr = request.url();
 
-        if (req.signal?.aborted) {
+        if(request.method()!=="GET"){
+          blockedRequests.push({url:reqUrlStr,reason:"Read-only capture"});
+          await route.abort("blockedbyclient").catch(()=>{});
+          return;
+        }
+        if (req.signal?.aborted || Date.now()>pageDeadline) {
           await route.abort("aborted");
           return;
         }
@@ -299,10 +317,16 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
           return;
         }
 
+        // Reuse already validated bytes across responsive reloads.
+        const cached=archive.lookup(reqUrlStr,request.headers().range || "");
+        if(cached && ["document","stylesheet","script","image","media","font"].includes(request.resourceType())){
+          await route.fulfill(cached).catch(()=>{});
+          return;
+        }
         pageResources += 1;
         if (pageResources > budget.maxResourcesPerPage) {
           blockedRequests.push({ url: reqUrlStr, reason: "Resource count budget exceeded" });
-          await route.abort("blockedbyclient");
+          await route.abort("blockedbyclient").catch(()=>{});
           return;
         }
 
@@ -315,7 +339,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
           const reason = err instanceof Error ? err.message : "Blocked by URL/IP policy";
           blockedRequests.push({ url: reqUrlStr, reason });
           if (request.isNavigationRequest()) navigationBlockError = reason;
-          await route.abort("blockedbyclient");
+          await route.abort("blockedbyclient").catch(()=>{});
           return;
         }
 
@@ -336,6 +360,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
             }
             validateCaptureUrl(nextUrl, req.policyOptions);
             await resolveAndVerifyPublicAddress(nextUrl.hostname, pinnedCache, req.policyOptions);
+            await response.dispose();
             currentUrl = nextUrl;
             response = await route.fetch({ url: currentUrl.toString(), maxRedirects: 0 });
           }
@@ -348,30 +373,39 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
             const reason = "Byte transfer budget exceeded";
             blockedRequests.push({ url: currentUrl.toString(), reason });
             if (request.isNavigationRequest()) navigationBlockError = reason;
-            await route.abort("blockedbyclient");
+            await route.abort("blockedbyclient").catch(()=>{});
             return;
           }
 
-          await route.fulfill({
-            status: response.status(),
-            headers: response.headers(),
-            body
-          });
+          const headers = response.headers();
+          delete headers["content-encoding"];
+          delete headers["transfer-encoding"];
+          delete headers["content-length"];
+          const range=request.headers().range || "";
+          archive.record(reqUrlStr,range,response.status(),headers,body);
+          if(currentUrl.href!==reqUrlStr) archive.record(currentUrl.href,range,response.status(),headers,body);
+          if(response.status()>=400 && warnings.length<200) warnings.push("HTTP "+response.status()+" "+reqUrlStr);
+          await route.fulfill({status:response.status(),headers,body});
+          await response.dispose().catch(()=>{});
         } catch (err) {
           const reason = err instanceof Error ? err.message : "Request blocked during redirect/fetch validation";
           blockedRequests.push({ url: reqUrlStr, reason });
           if (request.isNavigationRequest()) navigationBlockError = reason;
-          await route.abort("blockedbyclient");
+          await route.abort("blockedbyclient").catch(()=>{});
         }
       });
 
       const page = await context.newPage();
+      page.on("pageerror",error=>{
+        if(warnings.length<200) warnings.push("Script: "+error.message.slice(0,400));
+      });
       try {
         await page.goto(item.url.toString(), {
-          waitUntil: "networkidle",
+          waitUntil: "domcontentloaded",
           timeout: budget.pageTimeoutMs
         });
-        await page.waitForTimeout(200);
+        await page.waitForLoadState("load",{timeout:Math.max(1,Math.min(6000,pageDeadline-Date.now()))}).catch(()=>{});
+        await page.waitForTimeout(350);
       } catch (err) {
         if (navigationBlockError) {
           await context.close();
@@ -379,7 +413,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
           warnings.push(`Blocked page ${item.url.toString()}: ${navigationBlockError}`);
           continue;
         }
-        // If networkidle timed out after DOM loaded, proceed if DOM exists; otherwise fail on first page
+        // If navigation timed out after DOM loaded, proceed if DOM exists; otherwise fail on first page
         const hasBody = await page.evaluate(() => Boolean(document.body && document.body.children.length > 0)).catch(() => false);
         if (!hasBody) {
           await context.close();
@@ -392,10 +426,65 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
       throwIfAborted(req.signal);
 
       const viewportResults = {} as Record<ViewportSpec["id"], ViewportCapture>;
+      const extract = () => page.evaluate(() => {
+        const stylesheets: string[] = [];
+        for (const sheet of Array.from(document.styleSheets)) {
+          try {
+            const rules = Array.from(sheet.cssRules).map((r) => r.cssText).join("\n");
+            if (rules) stylesheets.push(rules);
+          } catch {
+            // Cross-origin stylesheet not readable via CSSOM
+          }
+        }
+        const assets: Array<{ url: string; kind: "image" | "video" | "stylesheet"; alt?: string; width?: number; height?: number }> = [];
+        for (const img of Array.from(document.querySelectorAll("img"))) {
+          if (img.src) {
+            assets.push({
+              url: img.src,
+              kind: "image",
+              alt: img.alt || undefined,
+              width: img.naturalWidth || undefined,
+              height: img.naturalHeight || undefined
+            });
+          }
+        }
+        for (const video of Array.from(document.querySelectorAll("video, video source"))) {
+          const src = video.getAttribute("src");
+          if (src) assets.push({ url: new URL(src, location.href).toString(), kind: "video" });
+        }
+        const links = Array.from(document.querySelectorAll("a[href]"))
+          .map((a) => {
+            try {
+              return new URL((a as HTMLAnchorElement).href, location.href).toString();
+            } catch {
+              return "";
+            }
+          })
+          .filter(Boolean);
+        return {
+          title: document.title || "",
+          html: document.documentElement.outerHTML,
+          stylesheets,
+          assets,
+          links
+        };
+      });
+      let snapshot: Awaited<ReturnType<typeof extract>> | undefined;
       for (const vp of CAPTURE_VIEWPORTS) {
         throwIfAborted(req.signal);
         await page.setViewportSize({ width: vp.width, height: vp.height });
-        await page.waitForTimeout(80);
+        if(vp.id!=="desktop") {
+          await page.goto(item.url.href,{waitUntil:"domcontentloaded",timeout:Math.max(1,pageDeadline-Date.now())});
+          await page.waitForLoadState("load",{timeout:Math.max(1,Math.min(6000,pageDeadline-Date.now()))}).catch(()=>{});
+          await page.waitForTimeout(350);
+        }
+        await page.waitForTimeout(200);
+        await page.evaluate(()=>Promise.race([document.fonts.ready.then(()=>true),new Promise<boolean>(r=>setTimeout(()=>r(false),1200))]));
+        const animations=await page.evaluate(()=>document.getAnimations().slice(0,200).map(a=>{
+          const effect=a.effect instanceof KeyframeEffect?a.effect:null;
+          const el=effect?.target;
+          return {target:el?.id?"#"+el.id:el?.tagName||"",state:a.playState,duration:String(effect?.getTiming().duration),frames:effect?.getKeyframes().length||0};
+        }));
 
         const computedStyles = await page.evaluate((): CapturedElementStyle[] => {
           const props = [
@@ -404,7 +493,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
             "marginTop", "marginRight", "marginBottom", "marginLeft",
             "color", "backgroundColor", "fontFamily", "fontSize", "fontWeight", "lineHeight",
             "letterSpacing", "textAlign", "borderRadius", "boxShadow", "borderTopWidth",
-            "maxWidth", "width", "height", "opacity", "zIndex"
+            "maxWidth", "width", "height", "opacity", "zIndex", "transform", "transformOrigin", "animationName", "animationDuration", "transition", "clipPath", "filter"
           ];
           const elements = Array.from(document.querySelectorAll("body, body *")).slice(0, 250);
           return elements.map((el, index) => {
@@ -451,54 +540,17 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
           width: vp.width,
           height: vp.height,
           computedStyles,
-          ...(screenshotBase64 ? { screenshotBase64 } : {})
+          animations,
+          screenshotBase64
         };
+        if(vp.id==="desktop") snapshot=await extract();
+        if(!await sweep(page, Math.min(pageDeadline,Date.now()+11000),req.signal)){
+          warnings.push(vp.id+" scroll discovery incomplete: "+item.url.href);
+        }
       }
 
-      const extracted = await page.evaluate(() => {
-        const stylesheets: string[] = [];
-        for (const sheet of Array.from(document.styleSheets)) {
-          try {
-            const rules = Array.from(sheet.cssRules).map((r) => r.cssText).join("\n");
-            if (rules) stylesheets.push(rules);
-          } catch {
-            // Cross-origin stylesheet not readable via CSSOM
-          }
-        }
-        const assets: Array<{ url: string; kind: "image" | "video" | "stylesheet"; alt?: string; width?: number; height?: number }> = [];
-        for (const img of Array.from(document.querySelectorAll("img"))) {
-          if (img.src) {
-            assets.push({
-              url: img.src,
-              kind: "image",
-              alt: img.alt || undefined,
-              width: img.naturalWidth || undefined,
-              height: img.naturalHeight || undefined
-            });
-          }
-        }
-        for (const video of Array.from(document.querySelectorAll("video, video source"))) {
-          const src = video.getAttribute("src");
-          if (src) assets.push({ url: new URL(src, location.href).toString(), kind: "video" });
-        }
-        const links = Array.from(document.querySelectorAll("a[href]"))
-          .map((a) => {
-            try {
-              return new URL((a as HTMLAnchorElement).href, location.href).toString();
-            } catch {
-              return "";
-            }
-          })
-          .filter(Boolean);
-        return {
-          title: document.title || "",
-          html: document.documentElement.outerHTML,
-          stylesheets,
-          assets,
-          links
-        };
-      });
-
+      const extracted = snapshot ?? await extract();
+      extracted.links.push(...await page.evaluate(()=>Array.from(document.links,l=>l.href)));
       const sameOriginLinks: string[] = [];
       for (const rawLink of extracted.links) {
         try {
@@ -549,6 +601,14 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
     throw new Error("Capture completed with zero valid pages");
   }
 
+  throwIfAborted(req.signal);
+  let mirror: CaptureResult["mirror"];
+  try {
+    mirror=await archive.save(startUrl.href);
+    if(archive.variants) warnings.push(archive.variants+" variant responses used the first recorded body.");
+  } catch(error) {
+    warnings.push("Mirror unavailable: "+String(error));
+  }
   emit({
     phase: "completed",
     pagesCaptured: pages.length,
@@ -558,6 +618,7 @@ export async function runPlaywrightCapture(req: CaptureRequest): Promise<Capture
   });
 
   return {
+    mirror,
     startUrl: startUrl.toString(),
     pages,
     totalBytes,

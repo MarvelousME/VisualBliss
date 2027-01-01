@@ -56,7 +56,7 @@ export function startScraperServer(port = Number(process.env.SCRAPER_PORT ?? 405
           allowLoopback?: boolean;
           allowedLocalPorts?: string | number[];
         };
-        if (!payload.tenantId || !payload.url || !payload.authorized) {
+        if (!payload.tenantId || !payload.url || payload.authorized !== true) {
           res.writeHead(400, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: "tenantId, url, and authorized=true are required" }));
           return;

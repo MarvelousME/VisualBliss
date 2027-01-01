@@ -37,6 +37,7 @@ export class CaptureJobQueue {
   }
 
   enqueue(tenantId: string, req: Omit<CaptureRequest, "signal" | "onProgress">, jobId: string = randomUUID()): CaptureJobRecord {
+    if(this.jobs.has(jobId)) throw new Error("Duplicate job ID");
     const now = new Date().toISOString();
     const record: CaptureJobRecord = {
       id: jobId,
